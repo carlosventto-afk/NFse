@@ -15,6 +15,14 @@ const GRUPOS_NAV = [
     ],
   },
   {
+    rotulo: "Mercadorias (NF-e)",
+    itens: [
+      { to: "/notas-nfe", label: "Notas NF-e", icone: "📦" },
+      { to: "/emitir-nfe", label: "Emitir NF-e", icone: "➕" },
+      { to: "/produtos", label: "Produtos", icone: "🏷" },
+    ],
+  },
+  {
     rotulo: "Empresa",
     itens: [
       { to: "/cadastro-empresa", label: "Cadastrar empresa", icone: "🏢" },

@@ -61,6 +61,48 @@ export interface Emissao {
   ambiente: string | null;
 }
 
+export interface Produto {
+  id: string;
+  codigo_interno: string;
+  descricao: string;
+  ncm: string;
+  cfop_padrao: string;
+  unidade: string;
+  cst_icms: string | null;
+  csosn_icms: string | null;
+  valor_unitario_padrao: string | null;
+  eh_substituicao_tributaria: boolean;
+  ativo: boolean;
+}
+
+export type ProdutoForm = Omit<Produto, "id" | "ativo"> & { ativo?: boolean };
+
+export interface ItemEmissaoNfe {
+  id: string;
+  produto_id: string;
+  quantidade: string;
+  valor_unitario: string;
+  valor_total: string;
+  cfop: string;
+  aliquota_interna_destino: string | null;
+}
+
+export interface EmissaoNfe {
+  id: string;
+  cliente_id: string;
+  status: string;
+  serie: string;
+  numero: number;
+  chave_acesso: string | null;
+  protocolo_autorizacao: string | null;
+  erros: string | null;
+  tentativas_reemissao: number;
+  proxima_tentativa_em: string | null;
+  justificativa_cancelamento: string | null;
+  criado_em: string;
+  itens: ItemEmissaoNfe[];
+}
+
 export interface ExclusaoLoteResultado {
   excluidas: number;
   puladas: number;

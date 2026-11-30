@@ -15,6 +15,9 @@ import ImportarCsvPage from "./pages/ImportarCsvPage";
 import EmissoesPage from "./pages/EmissoesPage";
 import EmissaoAvulsaPage from "./pages/EmissaoAvulsaPage";
 import PainelPage from "./pages/PainelPage";
+import ProdutosPage from "./pages/ProdutosPage";
+import EmissaoNfePage from "./pages/EmissaoNfePage";
+import NotasNfePage from "./pages/NotasNfePage";
 
 export default function App() {
   return (
@@ -38,6 +41,9 @@ export default function App() {
               <Route path="/numeracao" element={<Navigate to="/editar-empresa" replace />} />
               <Route path="/clientes" element={<ClientesPage />} />
               <Route path="/importar-csv" element={<ImportarCsvPage />} />
+              <Route path="/produtos" element={<ProdutosPage />} />
+              <Route path="/emitir-nfe" element={<EmissaoNfePage />} />
+              <Route path="/notas-nfe" element={<NotasNfePage />} />
             </Route>
           </Route>
         </Routes>

@@ -1,0 +1,246 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { listarClientes } from "../api/clientes";
+import { criarEmissaoNfe } from "../api/emissoesNfe";
+import type { DadosItemNfe } from "../api/emissoesNfe";
+import { listarProdutos } from "../api/produtos";
+import type { Cliente, Produto } from "../api/types";
+import ComboBox from "../components/ComboBox";
+
+type LinhaItem = DadosItemNfe & { chave: string };
+
+function linhaVazia(): LinhaItem {
+  return {
+    chave: crypto.randomUUID(),
+    produto_id: "", quantidade: "1",
+    valor_unitario_override: null, cfop_override: null, aliquota_interna_destino: null,
+  };
+}
+
+function formatarDocumento(doc: string | null): string | undefined {
+  if (!doc) return undefined;
+  return doc.length > 11
+    ? doc.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5")
+    : doc.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+}
+
+export default function EmissaoNfePage() {
+  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [produtos, setProdutos] = useState<Produto[]>([]);
+  const [carregando, setCarregando] = useState(true);
+
+  const [clienteId, setClienteId] = useState<string | null>(null);
+  const [itens, setItens] = useState<LinhaItem[]>([linhaVazia()]);
+
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [sucesso, setSucesso] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([listarClientes(), listarProdutos()])
+      .then(([clientesCarregados, produtosCarregados]) => {
+        setClientes(clientesCarregados);
+        setProdutos(produtosCarregados.filter((p) => p.ativo));
+      })
+      .catch(() => setErro("Não foi possível carregar clientes e produtos."))
+      .finally(() => setCarregando(false));
+  }, []);
+
+  const clienteSelecionado = clientes.find((c) => c.id === clienteId) ?? null;
+  // Sem a UF da propria empresa disponivel aqui, nao da pra detectar venda
+  // interestadual automaticamente -- usa o melhor indicio que a tela tem:
+  // destinatario sem inscricao estadual (nao contribuinte) e quando o DIFAL
+  // mais tipicamente se aplica.
+  const mostrarAliquotaDifal = Boolean(clienteSelecionado && !clienteSelecionado.inscricao_estadual);
+
+  function atualizarItem(chave: string, campo: keyof DadosItemNfe, valor: string | null) {
+    setItens((atual) => atual.map((item) => (item.chave === chave ? { ...item, [campo]: valor } : item)));
+  }
+
+  function adicionarItem() {
+    setItens((atual) => [...atual, linhaVazia()]);
+  }
+
+  function removerItem(chave: string) {
+    setItens((atual) => (atual.length > 1 ? atual.filter((item) => item.chave !== chave) : atual));
+  }
+
+  function produtoDoItem(produtoId: string): Produto | null {
+    return produtos.find((p) => p.id === produtoId) ?? null;
+  }
+
+  const total = useMemo(
+    () =>
+      itens.reduce((soma, item) => {
+        const produto = produtoDoItem(item.produto_id);
+        const preco = item.valor_unitario_override
+          ? Number(item.valor_unitario_override.replace(",", "."))
+          : Number(produto?.valor_unitario_padrao ?? 0);
+        const qtd = Number(item.quantidade.replace(",", ".")) || 0;
+        return soma + preco * qtd;
+      }, 0),
+    [itens, produtos],
+  );
+
+  async function enviar() {
+    if (!clienteId) {
+      setErro("Selecione o destinatário da nota.");
+      return;
+    }
+    if (itens.some((item) => !item.produto_id)) {
+      setErro("Escolha o produto em todos os itens.");
+      return;
+    }
+    setErro(null);
+    setSucesso(null);
+    setEnviando(true);
+    try {
+      const emissao = await criarEmissaoNfe({
+        cliente_id: clienteId,
+        itens: itens.map(({ chave: _chave, ...resto }) => resto),
+      });
+      setSucesso(`NF-e ${emissao.serie}/${emissao.numero} criada e enviada para emissão.`);
+      setClienteId(null);
+      setItens([linhaVazia()]);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível criar a emissão");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="pagina-emissao">
+      <h1>Emitir NF-e</h1>
+      <p className="ajuda">
+        Nota fiscal de mercadorias (modelo 55). A nota entra na fila normal de emissão; acompanhe
+        o andamento em <Link to="/notas-nfe">Notas NF-e</Link>.
+      </p>
+
+      <section className="secao-emissao">
+        <h2>Destinatário</h2>
+        <div className="form-linha">
+          <label htmlFor="cliente">Cliente</label>
+          <ComboBox
+            id="cliente"
+            itens={clientes.map((c) => ({
+              id: c.id, rotulo: c.nome, subRotulo: formatarDocumento(c.cpf_cnpj),
+            }))}
+            valorId={clienteId}
+            aoSelecionar={setClienteId}
+            marcador={carregando ? "Carregando clientes..." : "Buscar cliente por nome ou CPF/CNPJ"}
+          />
+        </div>
+
+        {clienteSelecionado && (
+          <div className="resumo-tomador">
+            <div className="resumo-tomador-dados">
+              <strong>{clienteSelecionado.nome}</strong>
+              <span>
+                {formatarDocumento(clienteSelecionado.cpf_cnpj) ?? "Sem CPF/CNPJ cadastrado"}
+                {clienteSelecionado.uf && ` · ${clienteSelecionado.uf}`}
+                {!clienteSelecionado.inscricao_estadual && " · sem inscrição estadual (não contribuinte)"}
+              </span>
+            </div>
+            <button type="button" className="secundario" onClick={() => setClienteId(null)}>
+              Trocar
+            </button>
+          </div>
+        )}
+        {!carregando && clientes.length === 0 && (
+          <p className="ajuda">
+            Nenhum cliente cadastrado ainda. Cadastre um em <Link to="/clientes">Clientes</Link>.
+          </p>
+        )}
+      </section>
+
+      <section className="secao-emissao">
+        <div className="rotulo-com-acao">
+          <h2>Itens</h2>
+          <button type="button" className="link-acao" onClick={adicionarItem}>+ Adicionar item</button>
+        </div>
+
+        {produtos.length === 0 && !carregando ? (
+          <p className="ajuda">
+            Nenhum produto ativo cadastrado. Cadastre em <Link to="/produtos">Produtos</Link> antes de emitir.
+          </p>
+        ) : (
+          itens.map((item, indice) => {
+            const produto = produtoDoItem(item.produto_id);
+            return (
+              <div key={item.chave} className="expansor" style={{ marginTop: indice === 0 ? 0 : undefined, paddingTop: indice === 0 ? 0 : undefined, borderTop: indice === 0 ? "none" : undefined }}>
+                <div className="rotulo-com-acao">
+                  <label htmlFor={`produto-${item.chave}`}>Item {indice + 1}</label>
+                  {itens.length > 1 && (
+                    <button type="button" className="link-acao" onClick={() => removerItem(item.chave)}>Remover</button>
+                  )}
+                </div>
+                <ComboBox
+                  id={`produto-${item.chave}`}
+                  itens={produtos.map((p) => ({ id: p.id, rotulo: p.descricao, subRotulo: p.codigo_interno }))}
+                  valorId={item.produto_id || null}
+                  aoSelecionar={(id) => atualizarItem(item.chave, "produto_id", id ?? "")}
+                  marcador="Buscar produto por descrição ou código"
+                />
+                <div className="linha-campos" style={{ marginTop: "0.6rem" }}>
+                  <div className="form-linha">
+                    <label htmlFor={`qtd-${item.chave}`}>Quantidade</label>
+                    <input
+                      id={`qtd-${item.chave}`} required inputMode="decimal" value={item.quantidade}
+                      onChange={(e) => atualizarItem(item.chave, "quantidade", e.target.value)}
+                    />
+                  </div>
+                  <div className="form-linha">
+                    <label htmlFor={`valor-${item.chave}`}>
+                      Valor unitário{produto?.valor_unitario_padrao ? " (padrão do produto)" : ""}
+                    </label>
+                    <input
+                      id={`valor-${item.chave}`} inputMode="decimal"
+                      placeholder={produto?.valor_unitario_padrao ?? "obrigatório — produto sem preço padrão"}
+                      value={item.valor_unitario_override ?? ""}
+                      onChange={(e) => atualizarItem(item.chave, "valor_unitario_override", e.target.value || null)}
+                    />
+                  </div>
+                  <div className="form-linha">
+                    <label htmlFor={`cfop-${item.chave}`}>
+                      CFOP{produto ? ` (padrão ${produto.cfop_padrao})` : ""}
+                    </label>
+                    <input
+                      id={`cfop-${item.chave}`} maxLength={4}
+                      placeholder={produto?.cfop_padrao}
+                      value={item.cfop_override ?? ""}
+                      onChange={(e) => atualizarItem(item.chave, "cfop_override", e.target.value || null)}
+                    />
+                  </div>
+                </div>
+                {mostrarAliquotaDifal && (
+                  <div className="form-linha" style={{ marginTop: "0.6rem" }}>
+                    <label htmlFor={`aliquota-${item.chave}`}>Alíquota interna de ICMS na UF do destinatário (%)</label>
+                    <input
+                      id={`aliquota-${item.chave}`} inputMode="decimal" style={{ maxWidth: "140px" }}
+                      value={item.aliquota_interna_destino ?? ""}
+                      onChange={(e) => atualizarItem(item.chave, "aliquota_interna_destino", e.target.value || null)}
+                    />
+                    <span className="ajuda">
+                      Destinatário sem inscrição estadual — preencha se a venda for interestadual, pra calcular o DIFAL.
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </section>
+
+      <div className="totalizador">
+        <span>Total estimado: <strong>R$ {total.toFixed(2)}</strong></span>
+      </div>
+
+      {erro && <p className="erro">{erro}</p>}
+      {sucesso && <p>{sucesso}</p>}
+      <button type="button" disabled={enviando || produtos.length === 0} onClick={enviar}>
+        {enviando ? "Enviando..." : "Emitir NF-e"}
+      </button>
+    </div>
+  );
+}
