@@ -430,6 +430,15 @@ async def definir_numeracao(
     return empresa
 
 
+@router.get("/numeracao-nfe", response_model=NumeracaoNfeOut)
+async def obter_numeracao_nfe(
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
+    session: AsyncSession = Depends(get_db),
+) -> NumeracaoNfeOut:
+    empresa = await session.get(Empresa, contexto.empresa_id)
+    return NumeracaoNfeOut(serie=empresa.serie_nfe, proximo_numero=empresa.proximo_numero_nfe)
+
+
 @router.put("/numeracao-nfe", response_model=NumeracaoNfeOut)
 async def definir_numeracao_nfe(
     dados: NumeracaoNfeIn,

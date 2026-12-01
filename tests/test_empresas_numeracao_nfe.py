@@ -52,6 +52,24 @@ async def test_admin_define_numeracao_nfe_sem_mexer_na_da_nfse(db_session):
 
 
 @pytest.mark.asyncio
+async def test_admin_le_numeracao_nfe_atual(db_session):
+    empresa, titular = await criar_empresa_titular(db_session)
+    token = criar_token(titular, empresa_id=empresa.id, papel=PapelUsuario.admin)
+
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resposta = await client.get(
+                "/api/empresas/numeracao-nfe", headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resposta.status_code == 200
+        assert resposta.json() == {"serie": empresa.serie_nfe, "proximo_numero": empresa.proximo_numero_nfe}
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
 async def test_nao_permite_numero_nfe_menor_ou_igual_ao_ja_usado_na_serie(db_session):
     empresa, titular = await criar_empresa_titular(db_session)
     await _criar_emissao_nfe(db_session, empresa, serie="1", numero=10)

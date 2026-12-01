@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  definirNumeracao, editarEmpresa, obterMinhaEmpresa, obterNumeracao, type DadosEdicaoEmpresa,
+  definirNumeracao, definirNumeracaoNfe, editarEmpresa, obterMinhaEmpresa, obterNumeracao,
+  obterNumeracaoNfe, type DadosEdicaoEmpresa,
 } from "../api/empresas";
 import { CLASS_TRIB_IBS_CBS, CST_IBS_CBS, IND_OP_IBS_CBS } from "../lib/reformaTributaria";
 
@@ -17,6 +18,8 @@ export default function EditarEmpresaPage() {
   const [dados, setDados] = useState<DadosEdicaoEmpresa>(VAZIO);
   const [serie, setSerie] = useState("");
   const [proximoNumero, setProximoNumero] = useState("");
+  const [serieNfe, setSerieNfe] = useState("");
+  const [proximoNumeroNfe, setProximoNumeroNfe] = useState("");
   const [pfx, setPfx] = useState<File | null>(null);
   const [forcarReprovisionamento, setForcarReprovisionamento] = useState(false);
   const [certificadoValidoAte, setCertificadoValidoAte] = useState<string | null>(null);
@@ -28,8 +31,8 @@ export default function EditarEmpresaPage() {
   const [sucesso, setSucesso] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([obterMinhaEmpresa(), obterNumeracao()])
-      .then(([empresa, numeracao]) => {
+    Promise.all([obterMinhaEmpresa(), obterNumeracao(), obterNumeracaoNfe()])
+      .then(([empresa, numeracao, numeracaoNfe]) => {
         setDados({
           cnpj: empresa.cnpj,
           inscricao_municipal: empresa.inscricao_municipal ?? "",
@@ -61,6 +64,8 @@ export default function EditarEmpresaPage() {
         setReformaAberta(Boolean(empresa.ibs_cbs_cst));
         setSerie(numeracao.serie);
         setProximoNumero(String(numeracao.proximo_numero));
+        setSerieNfe(numeracaoNfe.serie);
+        setProximoNumeroNfe(String(numeracaoNfe.proximo_numero));
       })
       .catch((e) => setErro(e instanceof Error ? e.message : "Não foi possível carregar a empresa"))
       .finally(() => setCarregando(false));
@@ -95,15 +100,27 @@ export default function EditarEmpresaPage() {
         const numeracao = await definirNumeracao({ serie, proximo_numero: Number(proximoNumero) });
         setSerie(numeracao.serie);
         setProximoNumero(String(numeracao.proximo_numero));
+      } catch (eNumeracao) {
+        setErro(
+          "Os dados da empresa foram salvos, mas a numeração da NFS-e não pôde ser atualizada: "
+          + (eNumeracao instanceof Error ? eNumeracao.message : "erro desconhecido"),
+        );
+        return;
+      }
+
+      try {
+        const numeracaoNfe = await definirNumeracaoNfe({ serie: serieNfe, proximo_numero: Number(proximoNumeroNfe) });
+        setSerieNfe(numeracaoNfe.serie);
+        setProximoNumeroNfe(String(numeracaoNfe.proximo_numero));
         setSucesso(
           reprovisionou
             ? "Empresa reprovisionada na Spedy com uma chave nova, e numeração atualizada."
             : "Configurações salvas.",
         );
-      } catch (eNumeracao) {
+      } catch (eNumeracaoNfe) {
         setErro(
-          "Os dados da empresa foram salvos, mas a numeração não pôde ser atualizada: "
-          + (eNumeracao instanceof Error ? eNumeracao.message : "erro desconhecido"),
+          "Os dados da empresa e a numeração da NFS-e foram salvos, mas a numeração da NF-e não pôde "
+          + "ser atualizada: " + (eNumeracaoNfe instanceof Error ? eNumeracaoNfe.message : "erro desconhecido"),
         );
       }
     } catch (e) {
@@ -279,6 +296,27 @@ export default function EditarEmpresaPage() {
                 id="proximo_numero" type="number" min={1} required
                 value={proximoNumero} onChange={(e) => setProximoNumero(e.target.value)}
               />
+            </div>
+          </div>
+
+          <div className="subsecao-config">
+            <h3>Numeração da NF-e</h3>
+            <p className="ajuda">Sequência própria — não compartilha série nem número com a NFS-e acima.</p>
+            <div className="grade-campos">
+              <div className="form-linha">
+                <label htmlFor="serie_nfe">Série</label>
+                <input
+                  id="serie_nfe" required maxLength={3} value={serieNfe}
+                  onChange={(e) => setSerieNfe(e.target.value)}
+                />
+              </div>
+              <div className="form-linha">
+                <label htmlFor="proximo_numero_nfe">Próximo número</label>
+                <input
+                  id="proximo_numero_nfe" type="number" min={1} required
+                  value={proximoNumeroNfe} onChange={(e) => setProximoNumeroNfe(e.target.value)}
+                />
+              </div>
             </div>
           </div>
         </section>

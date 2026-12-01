@@ -73,3 +73,11 @@ export function obterNumeracao(): Promise<Numeracao> {
 export function definirNumeracao(dados: Numeracao): Promise<Numeracao> {
   return apiFetchJson<Numeracao>("/api/empresas/numeracao", "PUT", dados);
 }
+
+export function obterNumeracaoNfe(): Promise<Numeracao> {
+  return apiFetch<Numeracao>("/api/empresas/numeracao-nfe");
+}
+
+export function definirNumeracaoNfe(dados: Numeracao): Promise<Numeracao> {
+  return apiFetchJson<Numeracao>("/api/empresas/numeracao-nfe", "PUT", dados);
+}
