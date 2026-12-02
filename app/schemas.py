@@ -3,7 +3,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 # Os limites abaixo espelham a largura das colunas em app/models.py. Sem eles,
 # entrada maior que a coluna nao vira 422 (erro do cliente) e sim 500 — o
@@ -359,6 +359,32 @@ class ProdutoCriarIn(BaseModel):
     csosn_icms: str | None = Field(default=None, max_length=3)
     valor_unitario_padrao: Decimal | None = Field(default=None)
     eh_substituicao_tributaria: bool = False
+    # Grupo <comb> da NF-e: cProdANP (9 digitos), descANP, pBio (so diesel B) e
+    # adRemICMS do ICMS monofasico (R$/litro) -- Numeric(5, 2) e Numeric(14, 4).
+    codigo_anp: str | None = Field(default=None, pattern=r"^\d{9}$")
+    # min_length=2 e o minimo do XSD (descANP e 2-95): sem ele, descANP vazio
+    # passaria no pareamento abaixo (que so compara com None) e so seria
+    # recusado la na SEFAZ.
+    descricao_anp: str | None = Field(default=None, min_length=2, max_length=95)
+    percentual_biodiesel: Decimal | None = Field(
+        default=None, ge=0, le=100, max_digits=5, decimal_places=2,
+    )
+    aliquota_ad_rem_icms: Decimal | None = Field(default=None, max_digits=14, decimal_places=4)
+
+    @field_validator("aliquota_ad_rem_icms")
+    @classmethod
+    def aliquota_ad_rem_positiva(cls, v: Decimal | None) -> Decimal | None:
+        if v is not None and v <= 0:
+            raise ValueError("aliquota_ad_rem_icms, quando informada, deve ser positiva")
+        return v
+
+    @model_validator(mode="after")
+    def codigo_e_descricao_anp_juntos(self) -> "ProdutoCriarIn":
+        # O grupo <comb> exige cProdANP e descANP juntos: so um dos dois gera
+        # nota rejeitada na SEFAZ.
+        if (self.codigo_anp is None) != (self.descricao_anp is None):
+            raise ValueError("codigo_anp e descricao_anp devem ser informados juntos")
+        return self
 
 
 class ProdutoAtualizarIn(ProdutoCriarIn):
@@ -457,6 +483,10 @@ class ProdutoOut(BaseModel):
     csosn_icms: str | None
     valor_unitario_padrao: Decimal | None
     eh_substituicao_tributaria: bool
+    codigo_anp: str | None
+    descricao_anp: str | None
+    percentual_biodiesel: Decimal | None
+    aliquota_ad_rem_icms: Decimal | None
     ativo: bool
 
     model_config = {"from_attributes": True}

@@ -1,4 +1,5 @@
 import functools
+from decimal import Decimal
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -201,5 +202,106 @@ async def test_deletar_produto_de_outra_empresa_devolve_404(db_session):
                 f"/api/produtos/{produto_de_a.id}", headers={"Authorization": f"Bearer {token_b}"}
             )
         assert resposta.status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+
+
+_PRODUTO_BASE = {
+    "codigo_interno": "DIESEL1", "descricao": "Oleo diesel S10", "ncm": "27101921",
+    "cfop_padrao": "5656", "unidade": "L", "cst_icms": "61",
+}
+
+
+@pytest.mark.asyncio
+async def test_criar_produto_com_campos_anp_e_ler_de_volta(db_session):
+    _empresa, token = await criar_empresa_e_token(db_session)
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resposta = await client.post(
+                "/api/produtos",
+                json={
+                    **_PRODUTO_BASE,
+                    "codigo_anp": "820101034",
+                    "descricao_anp": "OLEO DIESEL B S10",
+                    "percentual_biodiesel": "15.00",
+                    "aliquota_ad_rem_icms": "0.9456",
+                },
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert resposta.status_code == 201
+            produto_id = resposta.json()["id"]
+
+            lido = await client.get(
+                f"/api/produtos/{produto_id}", headers={"Authorization": f"Bearer {token}"}
+            )
+        assert lido.status_code == 200
+        corpo = lido.json()
+        assert corpo["codigo_anp"] == "820101034"
+        assert corpo["descricao_anp"] == "OLEO DIESEL B S10"
+        assert Decimal(corpo["percentual_biodiesel"]) == Decimal("15.00")
+        assert Decimal(corpo["aliquota_ad_rem_icms"]) == Decimal("0.9456")
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_criar_produto_sem_campos_anp_devolve_nulos(db_session):
+    _empresa, token = await criar_empresa_e_token(db_session)
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resposta = await client.post(
+                "/api/produtos",
+                json={"codigo_interno": "P1", "descricao": "Camiseta", "ncm": "61091000",
+                      "cfop_padrao": "5102", "unidade": "UN"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resposta.status_code == 201
+        corpo = resposta.json()
+        assert corpo["codigo_anp"] is None
+        assert corpo["descricao_anp"] is None
+        assert corpo["percentual_biodiesel"] is None
+        assert corpo["aliquota_ad_rem_icms"] is None
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "campos_invalidos",
+    [
+        {"codigo_anp": "12345678", "descricao_anp": "GASOLINA C COMUM"},       # 8 digitos
+        {"codigo_anp": "1234567890", "descricao_anp": "GASOLINA C COMUM"},     # 10 digitos
+        {"codigo_anp": "12345678A", "descricao_anp": "GASOLINA C COMUM"},      # nao numerico
+        {"codigo_anp": "320101001"},                                           # sem descricao
+        {"descricao_anp": "GASOLINA C COMUM"},                                 # sem codigo
+        {"codigo_anp": "320101001", "descricao_anp": "X" * 96},                # descricao longa
+        {"codigo_anp": "320101001", "descricao_anp": ""},                      # descricao vazia
+        {"aliquota_ad_rem_icms": "0"},
+        {"aliquota_ad_rem_icms": "-0.5"},
+        {"percentual_biodiesel": "100.01"},
+        {"percentual_biodiesel": "-1"},
+    ],
+    ids=[
+        "codigo_8_digitos", "codigo_10_digitos", "codigo_nao_numerico",
+        "codigo_sem_descricao", "descricao_sem_codigo", "descricao_maior_que_95",
+        "descricao_vazia", "ad_rem_zero", "ad_rem_negativa", "biodiesel_acima_de_100", "biodiesel_negativo",
+    ],
+)
+async def test_criar_produto_com_campos_anp_invalidos_devolve_422(db_session, campos_invalidos):
+    _empresa, token = await criar_empresa_e_token(db_session)
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resposta = await client.post(
+                "/api/produtos",
+                json={**_PRODUTO_BASE, **campos_invalidos},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resposta.status_code == 422
     finally:
         app.dependency_overrides.clear()

@@ -373,6 +373,12 @@ class Produto(Base):
     csosn_icms: Mapped[str | None] = mapped_column(String(3), nullable=True)
     valor_unitario_padrao: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
     eh_substituicao_tributaria: Mapped[bool] = mapped_column(default=False, nullable=False)
+    # Campos do grupo <comb> da NF-e (combustiveis); aliquota_ad_rem_icms (R$ por
+    # litro) so se aplica a combustivel sujeito ao ICMS monofasico.
+    codigo_anp: Mapped[str | None] = mapped_column(String(9), nullable=True)
+    descricao_anp: Mapped[str | None] = mapped_column(String(95), nullable=True)
+    percentual_biodiesel: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    aliquota_ad_rem_icms: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
     ativo: Mapped[bool] = mapped_column(default=True, nullable=False)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
 
