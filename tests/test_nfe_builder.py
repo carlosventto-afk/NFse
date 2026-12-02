@@ -224,3 +224,88 @@ def test_monta_nfe_data_sem_preco_disponivel_levanta_erro():
             empresa, cliente, "1", 1, {produto.id: produto},
             [ItemPedido(produto_id=produto.id, quantidade=Decimal("1"), valor_unitario_override=None)],
         )
+
+
+def _produto_combustivel(cst_icms: str = "61", **overrides) -> Produto:
+    produto = _produto(cst_icms=cst_icms)
+    produto.codigo_anp = "820101034"
+    produto.descricao_anp = "ÓLEO DIESEL B S10 - COMUM"
+    produto.percentual_biodiesel = Decimal("15.00")
+    produto.aliquota_ad_rem_icms = Decimal("1.0631")
+    produto.unidade = "L"
+    for campo, valor in overrides.items():
+        setattr(produto, campo, valor)
+    return produto
+
+
+def _montar_um_item(produto: Produto, *, emp: Empresa = None, cli: Cliente = None, quantidade="1"):
+    return montar_nfe_data(
+        emp or empresa, cli or cliente, "1", 1, {produto.id: produto},
+        [ItemPedido(
+            produto_id=produto.id, quantidade=Decimal(quantidade), valor_unitario_override=None,
+        )],
+    ).itens[0]
+
+
+def test_monta_nfe_data_repassa_campos_anp_do_produto():
+    item = _montar_um_item(_produto_combustivel())
+    assert item.codigo_anp == "820101034"
+    assert item.descricao_anp == "ÓLEO DIESEL B S10 - COMUM"
+    assert item.percentual_biodiesel == Decimal("15.00")
+    # UFCons e a UF do destinatario.
+    assert item.uf_consumo == cliente.uf
+
+
+def test_monta_nfe_data_produto_sem_anp_nao_preenche_campos_de_combustivel():
+    item = _montar_um_item(_produto())
+    assert item.codigo_anp is None
+    assert item.descricao_anp is None
+    assert item.uf_consumo is None
+    assert item.percentual_biodiesel is None
+    assert item.aliquota_ad_rem_icms is None
+    assert item.valor_icms_mono is None
+
+
+@pytest.mark.parametrize("cst", ["02", "61"])
+def test_monta_nfe_data_monofasico_calcula_ad_rem_e_zera_icms_normal(cst):
+    item = _montar_um_item(_produto_combustivel(cst_icms=cst), quantidade="1000")
+    assert item.cst_icms == cst
+    assert item.aliquota_ad_rem_icms == Decimal("1.0631")
+    # 1000 L x R$ 1,0631 = R$ 1.063,10 (quantidade x ad rem, nao % sobre o valor).
+    assert item.valor_icms_mono == Decimal("1063.10")
+    assert item.base_icms is None
+    assert item.valor_icms is None
+    assert item.valor_icms_uf_destino is None
+    assert item.valor_icms_uf_remetente is None
+    assert item.valor_fcp is None
+
+
+def test_monta_nfe_data_simples_nacional_mantem_cst_monofasico():
+    # Excecao da NT 2023.001: empresa do Simples que vende combustivel usa o
+    # CST monofasico, nao o CSOSN.
+    produto = _produto_combustivel()
+    produto.csosn_icms = "500"
+    item = _montar_um_item(produto, emp=_empresa(crt=1))
+    assert item.cst_icms == "61"
+    assert item.csosn_icms is None
+
+
+def test_monta_nfe_data_simples_nacional_sem_combustivel_continua_usando_csosn():
+    produto = _produto(cst_icms=None, csosn_icms="101")
+    item = _montar_um_item(produto, emp=_empresa(crt=1))
+    assert item.cst_icms is None
+    assert item.csosn_icms == "101"
+
+
+def test_monta_nfe_data_monofasico_sem_aliquota_ad_rem_levanta_erro():
+    produto = _produto_combustivel(aliquota_ad_rem_icms=None)
+    with pytest.raises(ValueError, match="aliquota_ad_rem_icms"):
+        _montar_um_item(produto)
+
+
+def test_monta_nfe_data_monofasico_interestadual_para_nao_contribuinte_nao_exige_difal():
+    # Venda interestadual p/ nao contribuinte normalmente exige aliquota interna
+    # do destino (DIFAL). No monofasico nao ha partilha, entao nao deve exigir.
+    item = _montar_um_item(_produto_combustivel(), cli=_cliente(uf="SP"))
+    assert item.valor_icms_uf_destino is None
+    assert item.valor_icms_mono is not None

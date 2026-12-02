@@ -53,6 +53,14 @@ _CSOSN_COM_VBC_VICMS = frozenset({"900"})
 _CST_GRUPO_ICMS40 = frozenset({"40", "41", "50"})
 _CSOSN_GRUPO_ICMSSN102 = frozenset({"102", "103", "300", "400"})
 
+# ICMS monofásico de combustíveis: 02 (tributação própria) e 61 (já cobrado
+# anteriormente, caso do revendedor). Os grupos não têm vBC/vICMS -- têm
+# qBCMono*/adRemICMS*/vICMSMono* -- e o nome do elemento é ICMS{cst}.
+_CST_MONOFASICO = frozenset({"02", "61"})
+# 15 e 53 também são monofásicos (diferimento parcial etc.), mas este builder
+# não gera o grupo deles -- recusar em vez de emitir como se fosse outro CST.
+_CST_MONOFASICO_NAO_SUPORTADO = frozenset({"15", "53"})
+
 
 def _digits(value: str | None) -> str:
     return re.sub(r"\D", "", value or "")
@@ -90,6 +98,17 @@ class NfeItemData:
     valor_icms_uf_remetente: Decimal | None
     valor_icms_uf_destino: Decimal | None
     valor_fcp: Decimal | None
+    # Combustíveis (todos opcionais; produto comum deixa tudo None). O grupo
+    # <comb> só sai com codigo_anp; a quantidade tributada do ICMS monofásico
+    # (qBCMono/qBCMonoRet) vem de `quantidade`.
+    codigo_anp: str | None = None
+    descricao_anp: str | None = None
+    uf_consumo: str | None = None
+    percentual_biodiesel: Decimal | None = None
+    # ICMS monofásico (CST 02/61): alíquota ad rem (R$ por unidade) e o valor
+    # já calculado (quantidade x ad rem, arredondado a 2 casas).
+    aliquota_ad_rem_icms: Decimal | None = None
+    valor_icms_mono: Decimal | None = None
 
 
 @dataclass
@@ -168,9 +187,99 @@ def chave_de_acesso(data: NfeData, c_nf: str) -> str:
     return chave_sem_dv + _dv_mod11(chave_sem_dv)
 
 
+def _add_comb(prod: etree._Element, item: NfeItemData) -> None:
+    """Grupo <comb>: último filho de <prod>, só para item com código ANP.
+
+    Ordem no XSD: cProdANP, descANP, ..., UFCons, ..., pBio -- pBio vem
+    DEPOIS de UFCons. Os demais filhos opcionais do grupo não são emitidos.
+    """
+    codigo = (item.codigo_anp or "").strip()
+    if not codigo:
+        return
+    if not re.fullmatch(r"[0-9]{9}", codigo):
+        raise ValueError(
+            f"item {item.n_item}: codigo_anp inválido: '{item.codigo_anp}', precisa ter "
+            "exatamente 9 dígitos (cProdANP)"
+        )
+    descricao = (item.descricao_anp or "").strip()
+    if not descricao:
+        raise ValueError(
+            f"item {item.n_item}: codigo_anp informado sem descricao_anp -- descANP é "
+            "obrigatória no grupo <comb>"
+        )
+    if not 2 <= len(descricao) <= 95:
+        raise ValueError(
+            f"item {item.n_item}: descricao_anp inválida: tem {len(descricao)} caracteres, "
+            "descANP precisa ter de 2 a 95"
+        )
+    uf_cons = (item.uf_consumo or "").strip().upper()
+    if not uf_cons:
+        raise ValueError(
+            f"item {item.n_item}: codigo_anp informado sem uf_consumo -- UFCons é "
+            "obrigatória no grupo <comb>"
+        )
+    if not re.fullmatch(r"[A-Z]{2}", uf_cons):
+        raise ValueError(
+            f"item {item.n_item}: uf_consumo inválida: '{item.uf_consumo}', precisa ser "
+            "a sigla da UF com 2 letras"
+        )
+    if item.percentual_biodiesel is not None and item.percentual_biodiesel <= 0:
+        # pBio é "maior que zero" no XSD: 0.0000 seria rejeitado pelo schema.
+        raise ValueError(
+            f"item {item.n_item}: percentual_biodiesel precisa ser maior que zero quando "
+            f"informado (recebido {item.percentual_biodiesel}); omita se não se aplica"
+        )
+
+    comb = _el(prod, "comb")
+    _el(comb, "cProdANP", codigo)
+    _el(comb, "descANP", descricao)
+    _el(comb, "UFCons", uf_cons)
+    if item.percentual_biodiesel is not None:
+        _el(comb, "pBio", f"{item.percentual_biodiesel:.4f}")
+
+
+def _add_icms_monofasico(grupo: etree._Element, item: NfeItemData, cst: str) -> None:
+    """Completa ICMS02/ICMS61 (orig e CST já emitidos).
+
+    No XSD os campos de 61 são os de 02 com sufixo "Ret" (já retido
+    anteriormente). Formatos: qBC* até 4 casas, adRem* inteiro ou 2-4 casas
+    ("1.2" é inválido, "1.2000" vale) e v* exatamente 2 casas.
+    """
+    if not (item.codigo_anp or "").strip():
+        # SEFAZ rejeita monofásico em produto fora da tabela ANP (rejeição 959).
+        raise ValueError(
+            f"item {item.n_item}: CST {cst} (ICMS monofásico) exige codigo_anp no item -- "
+            "a SEFAZ rejeita monofásico em produto fora da tabela ANP"
+        )
+    for campo in ("base_icms", "valor_icms"):
+        if getattr(item, campo) is not None:
+            raise ValueError(
+                f"item {item.n_item}: CST {cst} (ICMS monofásico) não tem vBC/vICMS, mas "
+                f"{campo} veio preenchido -- não calcule ICMS normal para este item"
+            )
+    if any(
+        v is not None for v in (item.valor_fcp, item.valor_icms_uf_destino, item.valor_icms_uf_remetente)
+    ):
+        raise ValueError(
+            f"item {item.n_item}: CST {cst} (ICMS monofásico) não admite valores de partilha "
+            "do ICMS (DIFAL/ICMSUFDest)"
+        )
+    if item.aliquota_ad_rem_icms is None or item.valor_icms_mono is None:
+        raise ValueError(
+            f"item {item.n_item}: CST {cst} (ICMS monofásico) exige aliquota_ad_rem_icms e "
+            "valor_icms_mono preenchidos"
+        )
+
+    sufixo = "Ret" if cst == "61" else ""
+    _el(grupo, f"qBCMono{sufixo}", f"{item.quantidade:.4f}")
+    _el(grupo, f"adRemICMS{sufixo}", f"{item.aliquota_ad_rem_icms:.4f}")
+    _el(grupo, f"vICMSMono{sufixo}", f"{item.valor_icms_mono:.2f}")
+
+
 def _add_det(inf: etree._Element, item: NfeItemData, difal: bool) -> None:
     """`difal`: interestadual E destinatário não contribuinte -- único caso em
-    que o grupo ICMSUFDest (partilha EC 87/2015) existe."""
+    que o grupo ICMSUFDest (partilha EC 87/2015) existe. Item de ICMS
+    monofásico (CST 02/61) nunca tem ICMSUFDest, mesmo com `difal`."""
     det = _el(inf, "det")
     det.set("nItem", str(item.n_item))
 
@@ -183,6 +292,7 @@ def _add_det(inf: etree._Element, item: NfeItemData, difal: bool) -> None:
     _el(prod, "qCom", f"{item.quantidade:.4f}")
     _el(prod, "vUnCom", f"{item.valor_unitario:.4f}")
     _el(prod, "vProd", f"{item.valor_total:.2f}")
+    _add_comb(prod, item)
 
     imposto = _el(det, "imposto")
     icms = _el(imposto, "ICMS")
@@ -207,11 +317,19 @@ def _add_det(inf: etree._Element, item: NfeItemData, difal: bool) -> None:
                 f"CST de ICMS inválido: '{item.cst_icms}' tem {len(cst)} dígitos, "
                 "precisa ter exatamente 2"
             )
+        if cst in _CST_MONOFASICO_NAO_SUPORTADO:
+            raise ValueError(
+                f"item {item.n_item}: CST {cst} é ICMS monofásico, mas o grupo dele não é "
+                "gerado por este builder (só CST 02 e 61) -- recusado para não emitir XML "
+                "fiscalmente errado"
+            )
+        monofasico = cst in _CST_MONOFASICO
         tem_vbc_vicms = cst in _CST_COM_VBC_VICMS
         grupo = _el(icms, "ICMS40" if cst in _CST_GRUPO_ICMS40 else f"ICMS{cst}")
         _el(grupo, "orig", "0")   # 0 = nacional; sem campo dedicado de origem no MVP
         _el(grupo, "CST", cst)
     else:
+        monofasico = False
         csosn = _digits(item.csosn_icms)
         if len(csosn) != 3:
             raise ValueError(
@@ -222,6 +340,12 @@ def _add_det(inf: etree._Element, item: NfeItemData, difal: bool) -> None:
         grupo = _el(icms, "ICMSSN102" if csosn in _CSOSN_GRUPO_ICMSSN102 else f"ICMSSN{csosn}")
         _el(grupo, "orig", "0")
         _el(grupo, "CSOSN", csosn)
+
+    if monofasico:
+        # Retorna antes do gate de DIFAL: venda interestadual p/ não
+        # contribuinte com CST 61 (NT 2023.001) é válida e não tem ICMSUFDest.
+        _add_icms_monofasico(grupo, item, cst)
+        return
 
     # Allow-list: só códigos que TÊM vBC/vICMS no leiaute os recebem. O
     # cálculo (app/adapters/icms.py, que não ramifica por código) preenche

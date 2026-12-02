@@ -23,6 +23,9 @@ _CENTAVOS = Decimal("0.01")
 # com excesso de sublimite: ambos usam CSOSN no item. 3=Regime Normal, usa CST.
 _CRT_SIMPLES_NACIONAL = frozenset({1, 2})
 
+# CST de ICMS monofasico sobre combustiveis gerados por nfe_core (02 e 61).
+_CST_MONOFASICO = frozenset({"02", "61"})
+
 
 @dataclass
 class ItemPedido:
@@ -66,7 +69,10 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
             "(ICMS-ST) -- fora do escopo deste builder, que so trata ICMS normal"
         )
 
-    usa_simples_nacional = empresa.crt in _CRT_SIMPLES_NACIONAL
+    # Empresa do Simples que vende combustivel monofasico usa o CST (02/61), nao
+    # o CSOSN -- excecao da NT 2023.001 a regra de que CRT 1/2 so usa CSOSN.
+    eh_monofasico = (produto.cst_icms or "").strip() in _CST_MONOFASICO
+    usa_simples_nacional = empresa.crt in _CRT_SIMPLES_NACIONAL and not eh_monofasico
     cst_icms = None if usa_simples_nacional else produto.cst_icms
     csosn_icms = produto.csosn_icms if usa_simples_nacional else None
 
@@ -79,6 +85,45 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
             "e o item do pedido nao informou valor_unitario_override"
         )
     valor_total = _arredondar(item.quantidade * valor_unitario)
+
+    campos_comb = dict(
+        codigo_anp=produto.codigo_anp,
+        descricao_anp=produto.descricao_anp,
+        percentual_biodiesel=produto.percentual_biodiesel,
+        # UFCons e a UF onde o combustivel e consumido -- aqui, a do destinatario.
+        uf_consumo=cliente.uf if produto.codigo_anp else None,
+    )
+
+    if eh_monofasico:
+        # ICMS monofasico nao tem vBC/vICMS nem partilha: o imposto e quantidade
+        # x aliquota ad rem (R$/litro), nao percentual sobre o valor. Por isso
+        # calcular_icms_item nao e chamado aqui.
+        if produto.aliquota_ad_rem_icms is None:
+            raise ValueError(
+                f"produto '{produto.descricao}' tem CST {produto.cst_icms} (ICMS monofasico) "
+                "mas nao tem aliquota_ad_rem_icms cadastrada (R$ por litro)"
+            )
+        return NfeItemData(
+            n_item=n_item,
+            c_prod=produto.codigo_interno,
+            descricao=produto.descricao,
+            ncm=produto.ncm,
+            cfop=item.cfop_override or produto.cfop_padrao,
+            unidade=produto.unidade,
+            quantidade=item.quantidade,
+            valor_unitario=valor_unitario,
+            valor_total=valor_total,
+            cst_icms=cst_icms,
+            csosn_icms=None,
+            base_icms=None,
+            valor_icms=None,
+            valor_icms_uf_remetente=None,
+            valor_icms_uf_destino=None,
+            valor_fcp=None,
+            aliquota_ad_rem_icms=produto.aliquota_ad_rem_icms,
+            valor_icms_mono=_arredondar(item.quantidade * produto.aliquota_ad_rem_icms),
+            **campos_comb,
+        )
 
     icms = calcular_icms_item(
         valor_total=valor_total,
@@ -106,6 +151,7 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
         valor_icms_uf_remetente=icms.valor_icms_uf_remetente,
         valor_icms_uf_destino=icms.valor_icms_uf_destino,
         valor_fcp=icms.valor_fcp,
+        **campos_comb,
     )
 
 

@@ -12,6 +12,8 @@ _ITEM_FIELDS = {
     "n_item", "c_prod", "descricao", "ncm", "cfop", "unidade", "quantidade",
     "valor_unitario", "valor_total", "cst_icms", "csosn_icms", "base_icms",
     "valor_icms", "valor_icms_uf_remetente", "valor_icms_uf_destino", "valor_fcp",
+    "codigo_anp", "descricao_anp", "uf_consumo", "percentual_biodiesel",
+    "aliquota_ad_rem_icms", "valor_icms_mono",
 }
 
 
@@ -238,3 +240,177 @@ def test_build_nfe_xml_recusa_dh_emi_naive():
     data = _nfe_data_minima(dh_emi=datetime(2026, 11, 5, 10, 0, 0))
     with pytest.raises(ValueError, match="timezone"):
         build_nfe_xml(data)
+
+
+# --- Combustiveis: grupo <comb> e ICMS monofasico (ICMS02 / ICMS61) ---
+
+_ANP = {"codigo_anp": "320102001", "descricao_anp": "GASOLINA C COMUM", "uf_consumo": "PA"}
+
+# Item monofasico valido: monofasico nao tem vBC/vICMS, entao base/valor do
+# default de _nfe_data_minima precisam ser zerados.
+_MONO = {
+    **_ANP,
+    "quantidade": Decimal("100"),
+    "base_icms": None,
+    "valor_icms": None,
+    "aliquota_ad_rem_icms": Decimal("1.2"),
+    "valor_icms_mono": Decimal("120.00"),
+}
+
+
+def _prod(xml: bytes) -> etree._Element:
+    return etree.fromstring(xml).find(f".//{{{NFE_NS}}}det/{{{NFE_NS}}}prod")
+
+
+def _comb(xml: bytes) -> etree._Element | None:
+    return _prod(xml).find(f"{{{NFE_NS}}}comb")
+
+
+def test_build_nfe_xml_item_com_codigo_anp_gera_comb_como_ultimo_filho_de_prod():
+    xml = build_nfe_xml(_nfe_data_minima(**_ANP, percentual_biodiesel=Decimal("14")))
+    prod = _prod(xml)
+    assert _filhos(prod)[-2:] == ["vProd", "comb"]
+    comb = _comb(xml)
+    assert _filhos(comb) == ["cProdANP", "descANP", "UFCons", "pBio"]
+    assert comb.findtext(f"{{{NFE_NS}}}cProdANP") == "320102001"
+    assert comb.findtext(f"{{{NFE_NS}}}descANP") == "GASOLINA C COMUM"
+    assert comb.findtext(f"{{{NFE_NS}}}UFCons") == "PA"
+    assert comb.findtext(f"{{{NFE_NS}}}pBio") == "14.0000"
+
+
+def test_build_nfe_xml_item_sem_codigo_anp_nao_gera_comb():
+    xml = build_nfe_xml(_nfe_data_minima())
+    assert _comb(xml) is None
+    assert b"comb" not in xml
+    assert _filhos(_prod(xml))[-1] == "vProd"
+
+
+def test_build_nfe_xml_comb_omite_pbio_quando_nao_informado():
+    comb = _comb(build_nfe_xml(_nfe_data_minima(**_ANP)))
+    assert _filhos(comb) == ["cProdANP", "descANP", "UFCons"]
+
+
+def test_build_nfe_xml_comb_normaliza_uf_consumo():
+    comb = _comb(build_nfe_xml(_nfe_data_minima(**{**_ANP, "uf_consumo": " pa "})))
+    assert comb.findtext(f"{{{NFE_NS}}}UFCons") == "PA"
+
+
+def test_build_nfe_xml_recusa_codigo_anp_sem_descricao_anp():
+    data = _nfe_data_minima(**{**_ANP, "descricao_anp": None})
+    with pytest.raises(ValueError, match="descricao_anp"):
+        build_nfe_xml(data)
+
+
+def test_build_nfe_xml_recusa_codigo_anp_sem_uf_consumo():
+    data = _nfe_data_minima(**{**_ANP, "uf_consumo": None})
+    with pytest.raises(ValueError, match="uf_consumo"):
+        build_nfe_xml(data)
+
+
+@pytest.mark.parametrize("codigo", ["12345678", "3201020010", "32010200A"])
+def test_build_nfe_xml_recusa_codigo_anp_que_nao_tem_9_digitos(codigo):
+    with pytest.raises(ValueError, match="codigo_anp"):
+        build_nfe_xml(_nfe_data_minima(**{**_ANP, "codigo_anp": codigo}))
+
+
+@pytest.mark.parametrize("descricao", ["X", "X" * 96])
+def test_build_nfe_xml_recusa_descricao_anp_fora_de_2_a_95_caracteres(descricao):
+    with pytest.raises(ValueError, match="descricao_anp"):
+        build_nfe_xml(_nfe_data_minima(**{**_ANP, "descricao_anp": descricao}))
+
+
+@pytest.mark.parametrize("pbio", [Decimal("0"), Decimal("-1")])
+def test_build_nfe_xml_recusa_pbio_nao_positivo(pbio):
+    # pBio e "maior que zero" no XSD; 0.0000 seria rejeitado pelo schema.
+    with pytest.raises(ValueError, match="percentual_biodiesel"):
+        build_nfe_xml(_nfe_data_minima(**_ANP, percentual_biodiesel=pbio))
+
+
+_TAGS_MONO = {
+    "61": ["orig", "CST", "qBCMonoRet", "adRemICMSRet", "vICMSMonoRet"],
+    "02": ["orig", "CST", "qBCMono", "adRemICMS", "vICMSMono"],
+}
+
+
+@pytest.mark.parametrize("cst", ["61", "02"])
+def test_build_nfe_xml_cst_monofasico_gera_grupo_com_tags_na_ordem_e_casas_certas(cst):
+    grupo = _icms_grupo(build_nfe_xml(_nfe_data_minima(cst_icms=cst, **_MONO)))
+    assert etree.QName(grupo).localname == f"ICMS{cst}"
+    tags = _TAGS_MONO[cst]
+    assert _filhos(grupo) == tags
+    textos = [grupo.findtext(f"{{{NFE_NS}}}{tag}") for tag in tags]
+    # adRem* aceita inteiro ou 2 a 4 casas no XSD: "1.2" seria invalido.
+    assert textos == ["0", cst, "100.0000", "1.2000", "120.00"]
+
+
+def test_build_nfe_xml_cst_61_formata_quantidade_e_ad_rem_com_4_casas():
+    data = _nfe_data_minima(cst_icms="61", **{**_MONO, "quantidade": Decimal("10.5"),
+                                               "aliquota_ad_rem_icms": Decimal("1.5")})
+    grupo = _icms_grupo(build_nfe_xml(data))
+    assert grupo.findtext(f"{{{NFE_NS}}}qBCMonoRet") == "10.5000"
+    assert grupo.findtext(f"{{{NFE_NS}}}adRemICMSRet") == "1.5000"
+
+
+@pytest.mark.parametrize("cst", ["61", "02"])
+def test_build_nfe_xml_cst_monofasico_interestadual_nao_contribuinte_nao_gera_icms_uf_dest(cst):
+    # NT 2023.001: venda monofasica para nao contribuinte usa CST 61. Sem
+    # DIFAL -- o gate "interestadual + sem IE" nao pode derrubar o item.
+    data = _nfe_data_minima(emit_uf="PA", dest_uf="SP", dest_ie=None, cst_icms=cst, **_MONO)
+    xml = build_nfe_xml(data)
+    assert b"ICMSUFDest" not in xml
+    assert _ide_text(xml, "idDest") == "2"
+    assert _filhos(_icms_grupo(xml)) == _TAGS_MONO[cst]
+
+
+@pytest.mark.parametrize("cst", ["15", "53"])
+def test_build_nfe_xml_recusa_cst_monofasico_nao_suportado(cst):
+    with pytest.raises(ValueError, match=f"CST {cst}"):
+        build_nfe_xml(_nfe_data_minima(cst_icms=cst, **_MONO))
+
+
+@pytest.mark.parametrize("cst", ["61", "02"])
+@pytest.mark.parametrize("campo", ["aliquota_ad_rem_icms", "valor_icms_mono"])
+def test_build_nfe_xml_recusa_cst_monofasico_sem_ad_rem_ou_valor_mono(cst, campo):
+    data = _nfe_data_minima(cst_icms=cst, **{**_MONO, campo: None})
+    with pytest.raises(ValueError, match=campo):
+        build_nfe_xml(data)
+
+
+@pytest.mark.parametrize("cst", ["61", "02"])
+def test_build_nfe_xml_recusa_cst_monofasico_sem_codigo_anp(cst):
+    # A SEFAZ rejeita monofasico em produto fora da tabela ANP (rejeicao 959).
+    data = _nfe_data_minima(cst_icms=cst, **{**_MONO, "codigo_anp": None})
+    with pytest.raises(ValueError, match="codigo_anp"):
+        build_nfe_xml(data)
+
+
+@pytest.mark.parametrize("cst", ["61", "02"])
+@pytest.mark.parametrize("campo", ["base_icms", "valor_icms"])
+def test_build_nfe_xml_recusa_cst_monofasico_com_base_ou_valor_icms(cst, campo):
+    # ICMS02/ICMS61 nao tem vBC/vICMS: erra alto em vez de descartar em silencio.
+    data = _nfe_data_minima(cst_icms=cst, **{**_MONO, campo: Decimal("10.00")})
+    with pytest.raises(ValueError, match=campo):
+        build_nfe_xml(data)
+
+
+@pytest.mark.parametrize("campo", ["valor_icms_uf_destino", "valor_icms_uf_remetente", "valor_fcp"])
+def test_build_nfe_xml_recusa_cst_monofasico_com_partilha(campo):
+    data = _nfe_data_minima(emit_uf="PA", dest_uf="SP", dest_ie=None, cst_icms="61",
+                             **{**_MONO, campo: Decimal("1.00")})
+    with pytest.raises(ValueError, match="partilha"):
+        build_nfe_xml(data)
+
+
+def test_build_nfe_xml_cst_monofasico_gera_comb_junto_do_icms():
+    xml = build_nfe_xml(_nfe_data_minima(cst_icms="61", **_MONO))
+    assert _filhos(_comb(xml)) == ["cProdANP", "descANP", "UFCons"]
+    assert _filhos(_icms_grupo(xml)) == _TAGS_MONO["61"]
+
+
+def test_build_nfe_xml_item_comum_com_ad_rem_nao_gera_grupo_monofasico():
+    # aliquota_ad_rem_icms vem do cadastro do produto e so vale para CST
+    # monofasico; em CST comum e ignorada (grupo ICMS00 segue normal).
+    data = _nfe_data_minima(aliquota_ad_rem_icms=Decimal("1.2"), valor_icms_mono=Decimal("1.20"))
+    grupo = _icms_grupo(build_nfe_xml(data))
+    assert etree.QName(grupo).localname == "ICMS00"
+    assert _filhos(grupo) == ["orig", "CST", "vBC", "vICMS"]
