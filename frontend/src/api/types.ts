@@ -72,6 +72,11 @@ export interface Produto {
   csosn_icms: string | null;
   valor_unitario_padrao: string | null;
   eh_substituicao_tributaria: boolean;
+  // Combustivel (NF-e grupo "comb"): codigo_anp e descricao_anp so valem juntos.
+  codigo_anp: string | null;
+  descricao_anp: string | null;
+  percentual_biodiesel: string | null;
+  aliquota_ad_rem_icms: string | null;
   ativo: boolean;
 }
 
