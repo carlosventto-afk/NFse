@@ -1,17 +1,18 @@
 """Preenche data_vencimento/produto/tipo_produto/bandeira/codigo_autorizacao
 de emissoes ja importadas de um relatorio de vendas da Stone, casando cada
-linha pelo STONE ID (mesma chave usada pra dedupe na importacao normal --
+linha pelo identificador da venda (STONE ID no layout antigo, IDENTIFICADOR
+DA COBRANCA no atual -- mesma chave usada pra dedupe na importacao normal,
 ver app/routers/emissoes.py:_processar_csv).
 
 Esses campos foram adicionados depois que emissoes via planilha ja vinham
 sendo criadas (e depois que o formato de origem mudou do relatorio de
-recebimentos, CSV, pro relatorio de vendas, XLSX), entao emissoes antigas
-podem ter ficado com eles nulos. Esse script reprocessa a planilha original
-pra recuperar os valores.
+recebimentos pro relatorio de vendas), entao emissoes antigas podem ter
+ficado com eles nulos. Esse script reprocessa a planilha original pra
+recuperar os valores. Aceita .xlsx ou .csv, nos dois layouts.
 
 Uso:
     python -m scripts.preencher_dados_stone_xlsx --cnpj 49055093000140 \
-        --xlsx "Relatorio Stone/vendas julho 2026.xlsx"
+        --arquivo "Relatorio Stone/vendas julho 2026.xlsx"
 """
 from __future__ import annotations
 
@@ -21,7 +22,11 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.stone_xlsx import CabecalhoInvalidoError, parsear_relatorio_stone
+from app.adapters.stone_vendas import (
+    CabecalhoInvalidoError,
+    identificadores_possiveis,
+    parsear_relatorio_stone,
+)
 from app.db import SessionLocal
 from app.models import Emissao, Empresa
 
@@ -39,7 +44,7 @@ async def preencher_dados_stone(
             await session.execute(
                 select(Emissao).where(
                     Emissao.empresa_id == empresa_id,
-                    Emissao.stone_charge_id == nota.stone_charge_id,
+                    Emissao.stone_charge_id.in_(identificadores_possiveis(nota)),
                 )
             )
         ).scalar_one_or_none()
@@ -60,11 +65,14 @@ async def preencher_dados_stone(
 async def _main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cnpj", required=True, help="CNPJ da empresa, so digitos")
-    parser.add_argument("--xlsx", required=True, type=Path, help="caminho do relatorio de vendas da Stone")
+    parser.add_argument(
+        "--arquivo", "--xlsx", required=True, type=Path, dest="arquivo",
+        help="caminho do relatorio de vendas da Stone (.xlsx ou .csv)",
+    )
     args = parser.parse_args()
 
     cnpj = "".join(c for c in args.cnpj if c.isdigit())
-    conteudo = args.xlsx.read_bytes()
+    conteudo = args.arquivo.read_bytes()
 
     async with SessionLocal() as session:
         empresa = (
@@ -76,7 +84,7 @@ async def _main() -> None:
         try:
             contagem = await preencher_dados_stone(session, empresa.id, conteudo)
         except CabecalhoInvalidoError as exc:
-            raise SystemExit(f"xlsx invalido: {exc}")
+            raise SystemExit(f"planilha invalida: {exc}")
 
     print(
         f"Preenchidas: {contagem['preenchidas']} | "

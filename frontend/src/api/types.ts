@@ -145,6 +145,7 @@ export interface ResultadoImportacaoCsv {
   valor_total: string;
   ignoradas: {
     status_nao_aprovado: number;
+    totalmente_estornada: number;
     linha_invalida: number;
     ja_emitida_anteriormente: number;
   };

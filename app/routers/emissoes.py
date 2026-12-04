@@ -10,7 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.spedy_client import SpedyClient
-from app.adapters.stone_xlsx import CabecalhoInvalidoError, NotaCandidata, parsear_relatorio_stone
+from app.adapters.stone_vendas import (
+    CabecalhoInvalidoError,
+    NotaCandidata,
+    identificadores_possiveis,
+    parsear_relatorio_stone,
+)
 from app.config import Settings, get_settings
 from app.crypto import decifrar
 from app.danfe import gerar_danfse_fallback
@@ -376,7 +381,9 @@ async def _processar_csv(
     ignoradas = dict(resultado.ignoradas)
     ignoradas["ja_emitida_anteriormente"] = 0
 
-    stone_ids = [nota.stone_charge_id for nota in resultado.notas]
+    stone_ids = sorted({
+        identificador for nota in resultado.notas for identificador in identificadores_possiveis(nota)
+    })
     existentes: set[str] = set()
     if stone_ids:
         linhas = await session.execute(
@@ -389,7 +396,7 @@ async def _processar_csv(
 
     notas_validas: list[NotaCandidata] = []
     for nota in resultado.notas:
-        if nota.stone_charge_id in existentes:
+        if existentes.intersection(identificadores_possiveis(nota)):
             ignoradas["ja_emitida_anteriormente"] += 1
             continue
         notas_validas.append(nota)

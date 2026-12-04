@@ -40,8 +40,11 @@ export default function ImportarCsvPage() {
   return (
     <div className="cartao">
       <h1>Importar vendas da Stone</h1>
+      <p className="ajuda">
+        Envie o relatorio de vendas da Stone em .xlsx ou .csv.
+      </p>
       <div className="form-linha">
-        <input type="file" accept=".xlsx" onChange={(e) => {
+        <input type="file" accept=".xlsx,.csv" onChange={(e) => {
           setArquivo(e.target.files?.[0] ?? null);
           setPreview(null);
           setResultado(null);
@@ -57,6 +60,7 @@ export default function ImportarCsvPage() {
           <p className="num">{preview.total_notas} notas, total R$ {preview.valor_total}</p>
           <p className="ajuda">
             Ignoradas — status nao aprovado: {preview.ignoradas.status_nao_aprovado},
+            totalmente estornada: {preview.ignoradas.totalmente_estornada},
             linha invalida: {preview.ignoradas.linha_invalida},
             ja emitida: {preview.ignoradas.ja_emitida_anteriormente}
           </p>

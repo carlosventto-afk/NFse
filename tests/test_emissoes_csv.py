@@ -78,7 +78,8 @@ async def test_preview_xlsx_nao_grava_nada_e_devolve_resumo_correto(db_session):
         assert corpo["total_notas"] == 2
         assert corpo["valor_total"] == "41.97"
         assert corpo["ignoradas"] == {
-            "status_nao_aprovado": 1, "linha_invalida": 0, "ja_emitida_anteriormente": 0,
+            "status_nao_aprovado": 1, "totalmente_estornada": 0, "linha_invalida": 0,
+            "ja_emitida_anteriormente": 0,
         }
     finally:
         app.dependency_overrides.clear()
@@ -407,3 +408,182 @@ async def test_listar_emissoes_filtra_por_produto_tipo_produto_e_bandeira(db_ses
         assert por_produto.json()[0]["tipo_produto"] == "PIX"
     finally:
         app.dependency_overrides.clear()
+
+
+# --- layout atual do relatorio de vendas (nov/2026), em .csv ---------------
+
+CABECALHO_NOVO = (
+    "CNPJ", "LOJA", "APELIDO DA LOJA", "IDENTIFICADOR DO PEDIDO",
+    "IDENTIFICADOR DA COBRANÇA", "IDENTIFICADOR DA TRANSAÇÃO",
+    "DATA DA AUTORIZAÇÃO", "CÓDIGO DE AUTORIZAÇÃO",
+    "STATUS DO ANTIFRAUDE", "DATA DE CAPTURA", "MEIO DE CAPTURA",
+    "NÚMERO DE SÉRIE", "NÚMERO DO CARTÃO", "FORMA DE PAGAMENTO",
+    "BANDEIRA", "NÚMERO DE PARCELAS", "VALOR BRUTO", "VALOR ESTORNADO",
+    "VALOR BRUTO ATUALIZADO", "DESCONTO DE VENDA", "DESCONTO DE ANTECIPAÇÃO",
+    "DESCONTO UNIFICADO", "VALOR LÍQUIDO", "ADQUIRENTE",
+    "ÚLTIMO STATUS", "DATA DO ÚLTIMO STATUS",
+)
+
+
+def _csv_novo(*linhas: tuple) -> bytes:
+    texto = "\r\n".join(";".join(celulas) for celulas in (CABECALHO_NOVO, *linhas)) + "\r\n"
+    return texto.encode("utf-8-sig")
+
+
+@pytest.mark.asyncio
+async def test_confirmar_csv_do_layout_novo_cria_emissoes_com_todos_os_campos(db_session):
+    empresa, token = await _empresa_e_usuario(db_session)
+    conteudo = _csv_novo(
+        ("49055093000140", "pp_03h9jamwt2gumddxljv1rapth", "LBLAVANDERIA", "",
+         "43463925739094", "", "30/11/2026 20:34", "UL7DED", "", "30/11/2026 20:34",
+         "POS", "PB09246U71859", "499817******1134", "Credito", "Visa", "1",
+         "27,980000", "0,000000", "27,980000", "0,000000", "0,000000", "-0,506437",
+         "27,480000", "", "Aprovada", "01/12/2026 09:15"),
+        ("49055093000140", "", "", "", "B43562bkEHGvxFS5LARTZfEE8ui",
+         "E00360305202612010002c347dbb609a", "30/11/2026 21:02", "", "",
+         "30/11/2026 21:02", "POS", "PB0921B379315", "", "Pix QRcode", "", "",
+         "13,990000", "0,000000", "13,990000", "0,200000", "0,000000", "0,000000",
+         "13,790000", "", "Aprovada", "01/12/2026 09:16"),
+        ("49055093000140", "", "", "", "43463925700000", "", "30/11/2026 22:00",
+         "XX1111", "", "30/11/2026 22:00", "POS", "PB09246U71859",
+         "499817******1134", "Credito", "Visa", "1", "5,000000", "0,000000",
+         "5,000000", "0,000000", "0,000000", "0,000000", "5,000000", "", "Negada",
+         "30/11/2026 22:00"),
+    )
+
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resposta = await client.post(
+                "/api/emissoes/csv/confirmar",
+                files={"arquivo": ("vendas.csv", conteudo, "text/csv")},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resposta.status_code == 200
+        corpo = resposta.json()
+        assert corpo["total_notas"] == 2
+        assert corpo["valor_total"] == "41.97"
+        assert corpo["ignoradas"] == {
+            "status_nao_aprovado": 1, "totalmente_estornada": 0, "linha_invalida": 0,
+            "ja_emitida_anteriormente": 0,
+        }
+    finally:
+        app.dependency_overrides.clear()
+
+    emissoes = (
+        await db_session.execute(
+            select(Emissao).where(Emissao.empresa_id == empresa.id).order_by(Emissao.numero)
+        )
+    ).scalars().all()
+    assert len(emissoes) == 2
+    # o identificador da venda agora vem de IDENTIFICADOR DA COBRANCA
+    assert {e.stone_charge_id for e in emissoes} == {
+        "43463925739094", "B43562bkEHGvxFS5LARTZfEE8ui",
+    }
+    assert {e.competencia.isoformat() for e in emissoes} == {"2026-11-01"}
+    assert {e.data_vencimento.isoformat() for e in emissoes} == {"2026-11-30"}
+    assert {e.descricao for e in emissoes} == {"Lavagem de roupa - Venda: 30/11/2026"}
+
+    cartao = next(e for e in emissoes if e.stone_charge_id == "43463925739094")
+    assert cartao.produto == "Credito"
+    assert cartao.tipo_produto == "Credito"
+    assert cartao.bandeira == "Visa"
+    # CODIGO DE AUTORIZACAO, nao DATA DA AUTORIZACAO
+    assert cartao.codigo_autorizacao == "UL7DED"
+    assert cartao.dh_emi_original.astimezone(FUSO_BRT).replace(tzinfo=None) == datetime(
+        2026, 12, 1, 9, 15, 0
+    )
+
+    pix = next(e for e in emissoes if e.stone_charge_id == "B43562bkEHGvxFS5LARTZfEE8ui")
+    assert pix.tipo_produto == "PIX"
+    assert pix.bandeira is None
+    assert pix.codigo_autorizacao is None
+
+
+@pytest.mark.asyncio
+async def test_confirmar_xlsx_do_layout_novo_tambem_e_aceito(db_session):
+    empresa, token = await _empresa_e_usuario(db_session)
+    planilha = openpyxl.Workbook()
+    aba = planilha.active
+    aba.append(CABECALHO_NOVO)
+    aba.append(
+        ("49055093000140", "pp_03h9jamwt2gumddxljv1rapth", "LBLAVANDERIA", "",
+         "43562076374975", "", "30/11/2026 22:27", "VABDLZ", "", "30/11/2026 22:27",
+         "POS", "PB09246U71859", "417402******9609", "Debito Pre-pago", "MasterCard",
+         "1", "13,990000", "0,000000", "13,990000", "0,000000", "0,000000",
+         "-0,174874", "13,820000", "", "Aprovada", "30/11/2026 22:27")
+    )
+    buffer = io.BytesIO()
+    planilha.save(buffer)
+
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resposta = await client.post(
+                "/api/emissoes/csv/confirmar", files=_arquivo(buffer.getvalue()),
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resposta.status_code == 200
+        assert resposta.json()["total_notas"] == 1
+    finally:
+        app.dependency_overrides.clear()
+
+    emissao = (
+        await db_session.execute(select(Emissao).where(Emissao.empresa_id == empresa.id))
+    ).scalar_one()
+    assert emissao.stone_charge_id == "43562076374975"
+    assert emissao.produto == "Debito Pre-pago"
+    assert emissao.tipo_produto == "Debito"
+    assert emissao.bandeira == "MasterCard"
+    assert emissao.codigo_autorizacao == "VABDLZ"
+
+
+@pytest.mark.asyncio
+async def test_pix_ja_importado_pelo_layout_antigo_nao_duplica_no_layout_novo(db_session):
+    """O Pix mudou de identificador entre os dois layouts.
+
+    No layout antigo o STONE ID era o E2E; no novo, o identificador da venda
+    e o IDENTIFICADOR DA COBRANCA e o E2E aparece em IDENTIFICADOR DA
+    TRANSACAO (e com outra caixa). Sem casar os dois, reimportar um mes ja
+    importado emitiria a nota de novo — duplicata fiscal.
+    """
+    empresa, token = await _empresa_e_usuario(db_session)
+    e2e_antigo = "E00360305202612010002C347DBB609A"
+    antigo = _xlsx(
+        ("49055093000140", "", "30/11/2026 21:02", "", "Pix QRcode", e2e_antigo,
+         "", "13,990000", "Aprovada", "30/11/2026 21:02", ""),
+    )
+    novo = _csv_novo(
+        ("49055093000140", "", "", "", "B43562bkEHGvxFS5LARTZfEE8ui",
+         "E00360305202612010002c347dbb609a", "30/11/2026 21:02", "", "",
+         "30/11/2026 21:02", "POS", "PB0921B379315", "", "Pix QRcode", "", "",
+         "13,990000", "0,000000", "13,990000", "0,200000", "0,000000", "0,000000",
+         "13,790000", "", "Aprovada", "30/11/2026 21:02"),
+    )
+
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            primeira = await client.post(
+                "/api/emissoes/csv/confirmar", files=_arquivo(antigo),
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            segunda = await client.post(
+                "/api/emissoes/csv/confirmar",
+                files={"arquivo": ("vendas.csv", novo, "text/csv")},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert primeira.json()["total_notas"] == 1
+        assert segunda.json()["total_notas"] == 0
+        assert segunda.json()["ignoradas"]["ja_emitida_anteriormente"] == 1
+    finally:
+        app.dependency_overrides.clear()
+
+    emissoes = (
+        await db_session.execute(select(Emissao).where(Emissao.empresa_id == empresa.id))
+    ).scalars().all()
+    assert len(emissoes) == 1
+    assert emissoes[0].stone_charge_id == e2e_antigo
