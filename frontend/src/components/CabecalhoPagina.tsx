@@ -13,8 +13,10 @@ export default function CabecalhoPagina({
 }) {
   return (
     <div className="cabecalho-pagina">
-      <h1>{titulo}</h1>
-      {acoes && <div className="cabecalho-acoes">{acoes}</div>}
+      <div className="cabecalho-pagina-linha">
+        <h1>{titulo}</h1>
+        {acoes && <div className="cabecalho-acoes">{acoes}</div>}
+      </div>
       {descricao && <p className="cabecalho-pagina-sub">{descricao}</p>}
     </div>
   );

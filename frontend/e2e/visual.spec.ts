@@ -77,7 +77,7 @@ test("tela importar com previa", async ({ page }) => {
     mimeType: "text/csv",
     buffer: Buffer.from("CNPJ;IDENTIFICADOR DA COBRANCA\n"),
   });
-  await page.getByRole("button", { name: /pr[eé]via/i }).click();
+  await page.getByRole("button", { name: /conferir planilha/i }).click();
   await capturar(page, "importar-previa");
 });
 

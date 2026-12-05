@@ -416,15 +416,10 @@ button.btn-recolher:hover { background: #e7edf0; color: var(--grafite); }
 
 /* -- cabecalho de pagina -------------------------------------------------- */
 
-.cabecalho-pagina {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
-  margin-bottom: 1.25rem;
-}
+.cabecalho-pagina { margin-bottom: 1.25rem; }
+.cabecalho-pagina-linha { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem 1.5rem; min-height: 36px; }
 .cabecalho-pagina h1 { margin: 0; }
-.cabecalho-pagina-sub { flex-basis: 100%; margin: -0.5rem 0 0; color: var(--ardosia); font-size: 13.5px; max-width: 72ch; }
+.cabecalho-pagina-sub { margin: 0.35rem 0 0; color: var(--ardosia); font-size: 13.5px; max-width: 72ch; }
 .cabecalho-acoes { margin-left: auto; display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
 .cabecalho-acoes select { height: 32px; }
 
@@ -670,7 +665,7 @@ td.col-secundaria { color: var(--ardosia); }
 .zona-arquivo-texto span { color: var(--ardosia); font-size: 13px; }
 .zona-arquivo input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
-.conferencia { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 1rem; margin-bottom: 1rem; }
+.conferencia { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 1rem; margin-bottom: 1rem; align-items: start; }
 .conferencia-numeros { display: grid; grid-template-columns: 1fr 1fr; }
 .conferencia-numero { padding: 1.1rem 1.1rem 1.2rem; }
 .conferencia-numero + .conferencia-numero { border-left: 1px solid var(--linha); }
