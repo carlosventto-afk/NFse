@@ -81,6 +81,18 @@ test("tela importar com previa", async ({ page }) => {
   await capturar(page, "importar-previa");
 });
 
+for (const [nome, rota, botao] of [
+  ["clientes-novo", "/clientes", /novo cliente/i],
+  ["produtos-editar", "/produtos", /oleo diesel/i],
+] as const) {
+  test(`tela ${nome}`, async ({ page }) => {
+    await logado(page);
+    await page.goto(rota);
+    await page.getByRole("button", { name: botao }).first().click();
+    await capturar(page, nome);
+  });
+}
+
 test("tela login", async ({ page }) => {
   await mockarApi(page);
   await page.goto("/login");

@@ -1,6 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Plus, Search } from "lucide-react";
 import { atualizarProduto, criarProduto, listarProdutos } from "../api/produtos";
 import type { Produto, ProdutoForm } from "../api/types";
+import CabecalhoPagina from "../components/CabecalhoPagina";
+import PainelLateral from "../components/PainelLateral";
+import { formatarMoeda, plural } from "../lib/formato";
 import { COMBUSTIVEIS_ANP, COMBUSTIVEL_OUTRO } from "../lib/combustiveisAnp";
 import { CSOSN_ICMS, CST_ICMS, CST_MONOFASICOS, type CodigoIcms } from "../lib/icms";
 
@@ -64,12 +68,18 @@ export default function ProdutosPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [combustivel, setCombustivel] = useState<string>("");
+  const [aberto, setAberto] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+  const [aba, setAba] = useState<"ativos" | "inativos" | "todos">("ativos");
+  const [busca, setBusca] = useState("");
 
   async function carregar() {
     setCarregando(true);
-    const lista = await listarProdutos();
-    setProdutos(lista);
-    setCarregando(false);
+    try {
+      setProdutos(await listarProdutos());
+    } finally {
+      setCarregando(false);
+    }
   }
 
   useEffect(() => {
@@ -81,13 +91,35 @@ export default function ProdutosPage() {
     const { id: _id, ativo: _ativo, ...resto } = produto;
     setForm(resto);
     setCombustivel(combustivelDoProduto(produto));
+    setErro(null);
+    setAberto(true);
   }
 
   function iniciarNovo() {
     setEditando(null);
     setForm(VAZIO);
     setCombustivel("");
+    setErro(null);
+    setAberto(true);
   }
+
+  function fechar() {
+    setAberto(false);
+    setEditando(null);
+  }
+
+  const contagem = useMemo(() => ({
+    ativos: produtos.filter((p) => p.ativo).length,
+    inativos: produtos.filter((p) => !p.ativo).length,
+    todos: produtos.length,
+  }), [produtos]);
+
+  const visiveis = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return produtos
+      .filter((p) => (aba === "todos" ? true : aba === "ativos" ? p.ativo : !p.ativo))
+      .filter((p) => !termo || `${p.codigo_interno} ${p.descricao} ${p.ncm}`.toLowerCase().includes(termo));
+  }, [produtos, aba, busca]);
 
   function atualizarCampo<K extends keyof ProdutoForm>(campo: K, valor: ProdutoForm[K]) {
     setForm((atual) => ({ ...atual, [campo]: valor }));
@@ -123,16 +155,19 @@ export default function ProdutosPage() {
   async function salvar(evento: FormEvent) {
     evento.preventDefault();
     setErro(null);
+    setSalvando(true);
     try {
       if (editando) {
         await atualizarProduto(editando.id, { ...normalizar(form), ativo: editando.ativo });
       } else {
         await criarProduto(normalizar(form));
       }
-      iniciarNovo();
+      fechar();
       await carregar();
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível salvar o produto");
+    } finally {
+      setSalvando(false);
     }
   }
 
@@ -144,213 +179,256 @@ export default function ProdutosPage() {
 
   return (
     <div>
-      <h1>Produtos</h1>
-      <p className="ajuda">
-        Cadastro usado pela NF-e: define NCM, CFOP e a tributação de ICMS padrão de cada item.
-        Um produto inativo continua nas notas já emitidas, mas sai da lista de escolha na emissão.
-      </p>
+      <CabecalhoPagina
+        titulo="Produtos"
+        descricao="Cadastro usado pela NF-e: NCM, CFOP e a tributação de ICMS padrão de cada item. Produto inativo continua nas notas já emitidas, mas sai da lista de escolha na emissão."
+        acoes={<button onClick={iniciarNovo}><Plus size={16} aria-hidden="true" />Novo produto</button>}
+      />
 
-      <form onSubmit={salvar} className="cartao" style={{ margin: 0, marginBottom: "1.5rem", maxWidth: "620px" }}>
-        <h2>{editando ? `Editando ${editando.descricao}` : "Novo produto"}</h2>
-        <div className="linha-campos">
-          <div className="form-linha">
-            <label htmlFor="codigo_interno">Código interno</label>
-            <input
-              id="codigo_interno" required value={form.codigo_interno}
-              onChange={(e) => atualizarCampo("codigo_interno", e.target.value)}
-            />
-          </div>
-          <div className="form-linha">
-            <label htmlFor="unidade">Unidade</label>
-            <input
-              id="unidade" required placeholder="UN, KG, CX..." value={form.unidade}
-              onChange={(e) => atualizarCampo("unidade", e.target.value)}
-            />
-          </div>
+      <div className="painel-tabela">
+        <div className="abas" role="tablist" aria-label="Filtrar produtos">
+          {([["ativos", "Ativos"], ["inativos", "Inativos"], ["todos", "Todos"]] as const).map(([chave, rotulo]) => (
+            <button key={chave} role="tab" className="aba" aria-selected={aba === chave} onClick={() => setAba(chave)}>
+              {rotulo}<span className="aba-contagem">{contagem[chave]}</span>
+            </button>
+          ))}
         </div>
-        <div className="form-linha">
-          <label htmlFor="descricao">Descrição</label>
-          <input
-            id="descricao" required value={form.descricao}
-            onChange={(e) => atualizarCampo("descricao", e.target.value)}
-          />
-        </div>
-        <div className="linha-campos">
-          <div className="form-linha">
-            <label htmlFor="ncm">NCM</label>
+        <div className="barra-grade">
+          <div className="busca-grade">
+            <Search size={15} aria-hidden="true" />
             <input
-              id="ncm" required maxLength={8} value={form.ncm}
-              onChange={(e) => atualizarCampo("ncm", e.target.value)}
-            />
-          </div>
-          <div className="form-linha">
-            <label htmlFor="cfop_padrao">CFOP padrão</label>
-            <input
-              id="cfop_padrao" required maxLength={4} value={form.cfop_padrao}
-              onChange={(e) => atualizarCampo("cfop_padrao", e.target.value)}
+              type="search" placeholder="Buscar por código, descrição ou NCM" aria-label="Buscar produto"
+              value={busca} onChange={(e) => setBusca(e.target.value)}
             />
           </div>
         </div>
-        <div className="form-linha">
-          <label htmlFor="valor_unitario_padrao">Valor unitário padrão (opcional)</label>
-          <input
-            id="valor_unitario_padrao" inputMode="decimal" value={form.valor_unitario_padrao ?? ""}
-            onChange={(e) => atualizarCampo("valor_unitario_padrao", e.target.value)}
-          />
-          <span className="ajuda">Sem valor aqui, a emissão exige informar o preço item a item.</span>
-        </div>
-        <SelectCodigo
-          id="cst_icms" rotulo="CST ICMS (regime normal)" valor={form.cst_icms}
-          opcoes={CST_ICMS} onChange={escolherCst}
-        />
-        <SelectCodigo
-          id="csosn_icms" rotulo="CSOSN ICMS (Simples Nacional)" valor={form.csosn_icms}
-          opcoes={CSOSN_ICMS} onChange={(valor) => atualizarCampo("csosn_icms", valor)}
-        />
-        <span className="ajuda">
-          Preencha apenas um dos dois, de acordo com o regime da empresa. Empresa do Simples Nacional
-          que vende combustível usa o CST monofásico (02, 15, 53 ou 61) em vez do CSOSN — é uma
-          exceção prevista na legislação.
-        </span>
-        <label className="linha-checkbox" style={{ marginTop: "0.75rem" }}>
-          <input
-            type="checkbox" checked={form.eh_substituicao_tributaria}
-            onChange={(e) => atualizarCampo("eh_substituicao_tributaria", e.target.checked)}
-          />
-          Produto sujeito a substituição tributária
-        </label>
 
-        <div className="subsecao-config">
-          <h3>Combustível</h3>
-          <div className="form-linha">
-            <label htmlFor="combustivel">Combustível (ANP)</label>
-            <select id="combustivel" value={combustivel} onChange={(e) => escolherCombustivel(e.target.value)}>
-              <option value="">— não é combustível —</option>
-              {COMBUSTIVEIS_ANP.map((c) => (
-                <option key={c.codigo} value={c.codigo}>{c.descricao}</option>
-              ))}
-              <option value={COMBUSTIVEL_OUTRO}>Outro — informar manualmente</option>
-            </select>
-            <span className="ajuda">
-              Só para produto que seja combustível: a NF-e exige o código e a descrição oficiais da ANP.
-            </span>
+        {carregando && produtos.length === 0 ? (
+          <div className="grade-vazia">Carregando produtos…</div>
+        ) : visiveis.length === 0 ? (
+          <div className="grade-vazia">
+            <strong>{busca ? `Nenhum produto com “${busca}”.` : "Nenhum produto aqui."}</strong>
+            <button className="link-acao" onClick={iniciarNovo}>Cadastrar um produto</button>
           </div>
-
-          {combustivel !== "" && (
-            <>
-              <div className="linha-campos">
-                <div className="form-linha" style={{ flex: "0 0 9.5rem" }}>
-                  <label htmlFor="codigo_anp">Código na ANP</label>
-                  <input
-                    id="codigo_anp" inputMode="numeric" maxLength={9} pattern="[0-9]{9}"
-                    title="O código da ANP tem 9 dígitos"
-                    required={!!form.descricao_anp}
-                    readOnly={!combustivelManual}
-                    style={combustivelManual ? undefined : { background: "var(--superficie-alt)" }}
-                    value={form.codigo_anp ?? ""}
-                    onChange={(e) => atualizarCampo("codigo_anp", e.target.value.replace(/\D/g, ""))}
-                  />
-                </div>
-                <div className="form-linha">
-                  <label htmlFor="descricao_anp">Descrição na ANP</label>
-                  <input
-                    id="descricao_anp" maxLength={95} minLength={2}
-                    required={!!form.codigo_anp}
-                    readOnly={!combustivelManual}
-                    style={combustivelManual ? undefined : { background: "var(--superficie-alt)" }}
-                    value={form.descricao_anp ?? ""}
-                    onChange={(e) => atualizarCampo("descricao_anp", e.target.value)}
-                  />
-                </div>
-              </div>
-              <span className="ajuda" style={{ display: "block", marginBottom: "0.75rem" }}>
-                {combustivelManual
-                  ? "Digite exatamente como consta na tabela de produtos da ANP (SIMP). O código tem 9 dígitos."
-                  : "Preenchidos automaticamente com o texto oficial da ANP. Confira antes de salvar."}
-              </span>
-            </>
-          )}
-
-          {combustivelDaLista?.monofasico && !cstMonofasico && (
-            <span className="ajuda" style={{ display: "block", marginBottom: "0.75rem" }}>
-              Este combustível costuma ser tributado em regime monofásico: confira se o CST escolhido
-              acima é um dos monofásicos (02, 15, 53 ou 61).
-            </span>
-          )}
-
-          {pedePbio && (
-            <div className="form-linha">
-              <label htmlFor="percentual_biodiesel">Percentual de biodiesel (%)</label>
-              <input
-                id="percentual_biodiesel" type="number" min="0" max="100" step="any"
-                value={form.percentual_biodiesel ?? ""}
-                onChange={(e) => atualizarCampo("percentual_biodiesel", e.target.value)}
-              />
-              <span className="ajuda">
-                {combustivelDaLista?.pbioSugerido
-                  ? `Valor sugerido pela tabela: ${combustivelDaLista.pbioSugerido}%. Ajuste se o percentual vigente for outro.`
-                  : "Informe o percentual de biodiesel vigente na mistura deste combustível."}
-              </span>
-            </div>
-          )}
-
-          {cstMonofasico && (
-            <div className="form-linha">
-              <label htmlFor="aliquota_ad_rem_icms">Alíquota ad rem do ICMS (R$ por litro)</label>
-              <input
-                id="aliquota_ad_rem_icms" type="number" min="0.0001" step="any"
-                value={form.aliquota_ad_rem_icms ?? ""}
-                onChange={(e) => atualizarCampo("aliquota_ad_rem_icms", e.target.value)}
-              />
-              <span className="ajuda">
-                Valor em reais por litro definido no convênio do ICMS monofásico.
-              </span>
-            </div>
-          )}
-        </div>
-        {erro && <p className="erro">{erro}</p>}
-        <div className="botoes" style={{ marginTop: "1rem" }}>
-          <button type="submit">{editando ? "Salvar alterações" : "Criar produto"}</button>
-          {editando && <button type="button" className="secundario" onClick={iniciarNovo}>Cancelar edição</button>}
-        </div>
-      </form>
-
-      {carregando ? (
-        <p>Carregando...</p>
-      ) : (
-        <div className="painel-tabela">
+        ) : (
           <div className="rolagem-tabela">
             <table>
               <thead>
                 <tr>
                   <th>Código</th><th>Descrição</th><th>NCM</th><th>CFOP</th><th>Un.</th>
-                  <th className="col-valor">Valor padrão</th><th>Status</th><th></th>
+                  <th className="col-valor">Valor padrão</th><th>Situação</th>
+                  <th className="col-acoes"><span className="sr-only">Ações</span></th>
                 </tr>
               </thead>
               <tbody>
-                {produtos.map((produto) => (
+                {visiveis.map((produto) => (
                   <tr key={produto.id}>
                     <td className="num">{produto.codigo_interno}</td>
-                    <td>{produto.descricao}</td>
-                    <td className="num">{produto.ncm}</td>
-                    <td className="num">{produto.cfop_padrao}</td>
-                    <td>{produto.unidade}</td>
-                    <td className="col-valor num">
-                      {produto.valor_unitario_padrao ? `R$ ${produto.valor_unitario_padrao}` : "—"}
-                    </td>
-                    <td><span className={`pilula ${produto.ativo ? "autorizada" : "cancelada"}`}>{produto.ativo ? "Ativo" : "Inativo"}</span></td>
                     <td>
-                      <button className="secundario" onClick={() => iniciarEdicao(produto)}>Editar</button>
-                      <button className={produto.ativo ? "perigo" : ""} onClick={() => alternarAtivo(produto)}>
-                        {produto.ativo ? "Inativar" : "Reativar"}
-                      </button>
+                      <button className="link-acao" onClick={() => iniciarEdicao(produto)}>{produto.descricao}</button>
+                      {produto.codigo_anp && <span className="etiqueta-neutra">Combustível</span>}
+                    </td>
+                    <td className="num col-secundaria">{produto.ncm}</td>
+                    <td className="num col-secundaria">{produto.cfop_padrao}</td>
+                    <td className="col-secundaria">{produto.unidade}</td>
+                    <td className="col-valor num">{produto.valor_unitario_padrao ? formatarMoeda(produto.valor_unitario_padrao) : "—"}</td>
+                    <td><span className={`pilula ${produto.ativo ? "autorizada" : "cancelada"}`}>{produto.ativo ? "Ativo" : "Inativo"}</span></td>
+                    <td className="col-acoes">
+                      <div className="celula-acoes">
+                        <button className="secundario" onClick={() => iniciarEdicao(produto)}>Editar</button>
+                        <button className={produto.ativo ? "acao-texto perigo" : "acao-texto"} onClick={() => alternarAtivo(produto)}>
+                          {produto.ativo ? "Inativar" : "Reativar"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        )}
+        <div className="rodape-grade">
+          <span><strong>{plural(visiveis.length, "produto", "produtos")}</strong></span>
         </div>
+      </div>
+
+      {aberto && (
+        <PainelLateral
+          titulo={editando ? editando.descricao : "Novo produto"}
+          subtitulo={editando ? `Código ${editando.codigo_interno}` : "Item que pode entrar numa NF-e"}
+          aoFechar={fechar}
+          aoEnviar={salvar}
+          rodape={
+            <>
+              <button type="submit" disabled={salvando}>{salvando ? "Salvando…" : editando ? "Salvar alterações" : "Criar produto"}</button>
+              <button type="button" className="secundario" onClick={fechar}>Cancelar</button>
+              {erro && <span className="erro" role="alert">{erro}</span>}
+            </>
+          }
+        >
+          <section className="grupo-campos">
+            <h3>Identificação</h3>
+            <div className="linha-campos">
+              <div className="form-linha">
+                <label htmlFor="codigo_interno">Código interno</label>
+                <input
+                  id="codigo_interno" required value={form.codigo_interno}
+                  onChange={(e) => atualizarCampo("codigo_interno", e.target.value)}
+                />
+              </div>
+              <div className="form-linha">
+                <label htmlFor="unidade">Unidade</label>
+                <input
+                  id="unidade" required placeholder="UN, KG, CX..." value={form.unidade}
+                  onChange={(e) => atualizarCampo("unidade", e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="form-linha">
+              <label htmlFor="descricao">Descrição</label>
+              <input
+                id="descricao" required value={form.descricao}
+                onChange={(e) => atualizarCampo("descricao", e.target.value)}
+              />
+            </div>
+            <div className="linha-campos">
+              <div className="form-linha">
+                <label htmlFor="ncm">NCM</label>
+                <input
+                  id="ncm" required maxLength={8} value={form.ncm}
+                  onChange={(e) => atualizarCampo("ncm", e.target.value)}
+                />
+              </div>
+              <div className="form-linha">
+                <label htmlFor="cfop_padrao">CFOP padrão</label>
+                <input
+                  id="cfop_padrao" required maxLength={4} value={form.cfop_padrao}
+                  onChange={(e) => atualizarCampo("cfop_padrao", e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="form-linha">
+              <label htmlFor="valor_unitario_padrao">Valor unitário padrão (opcional)</label>
+              <input
+                id="valor_unitario_padrao" inputMode="decimal" value={form.valor_unitario_padrao ?? ""}
+                onChange={(e) => atualizarCampo("valor_unitario_padrao", e.target.value)}
+              />
+              <span className="ajuda">Sem valor aqui, a emissão exige informar o preço item a item.</span>
+            </div>
+          </section>
+          <section className="grupo-campos">
+            <h3>Tributação do ICMS</h3>
+            <SelectCodigo
+              id="cst_icms" rotulo="CST ICMS (regime normal)" valor={form.cst_icms}
+              opcoes={CST_ICMS} onChange={escolherCst}
+            />
+            <SelectCodigo
+              id="csosn_icms" rotulo="CSOSN ICMS (Simples Nacional)" valor={form.csosn_icms}
+              opcoes={CSOSN_ICMS} onChange={(valor) => atualizarCampo("csosn_icms", valor)}
+            />
+            <span className="ajuda">
+              Preencha apenas um dos dois, de acordo com o regime da empresa. Empresa do Simples Nacional
+              que vende combustível usa o CST monofásico (02, 15, 53 ou 61) em vez do CSOSN — é uma
+              exceção prevista na legislação.
+            </span>
+            <label className="linha-checkbox" style={{ marginTop: "0.75rem" }}>
+              <input
+                type="checkbox" checked={form.eh_substituicao_tributaria}
+                onChange={(e) => atualizarCampo("eh_substituicao_tributaria", e.target.checked)}
+              />
+              Produto sujeito a substituição tributária
+            </label>
+
+          </section>
+          <section className="grupo-campos">
+            <h3>Combustível</h3>
+            <div className="form-linha">
+              <label htmlFor="combustivel">Combustível (ANP)</label>
+              <select id="combustivel" value={combustivel} onChange={(e) => escolherCombustivel(e.target.value)}>
+                <option value="">— não é combustível —</option>
+                {COMBUSTIVEIS_ANP.map((c) => (
+                  <option key={c.codigo} value={c.codigo}>{c.descricao}</option>
+                ))}
+                <option value={COMBUSTIVEL_OUTRO}>Outro — informar manualmente</option>
+              </select>
+              <span className="ajuda">
+                Só para produto que seja combustível: a NF-e exige o código e a descrição oficiais da ANP.
+              </span>
+            </div>
+
+            {combustivel !== "" && (
+              <>
+                <div className="linha-campos">
+                  <div className="form-linha" style={{ flex: "0 0 9.5rem" }}>
+                    <label htmlFor="codigo_anp">Código na ANP</label>
+                    <input
+                      id="codigo_anp" inputMode="numeric" maxLength={9} pattern="[0-9]{9}"
+                      title="O código da ANP tem 9 dígitos"
+                      required={!!form.descricao_anp}
+                      readOnly={!combustivelManual}
+                      style={combustivelManual ? undefined : { background: "var(--superficie-alt)" }}
+                      value={form.codigo_anp ?? ""}
+                      onChange={(e) => atualizarCampo("codigo_anp", e.target.value.replace(/\D/g, ""))}
+                    />
+                  </div>
+                  <div className="form-linha">
+                    <label htmlFor="descricao_anp">Descrição na ANP</label>
+                    <input
+                      id="descricao_anp" maxLength={95} minLength={2}
+                      required={!!form.codigo_anp}
+                      readOnly={!combustivelManual}
+                      style={combustivelManual ? undefined : { background: "var(--superficie-alt)" }}
+                      value={form.descricao_anp ?? ""}
+                      onChange={(e) => atualizarCampo("descricao_anp", e.target.value)}
+                    />
+                  </div>
+                </div>
+                <span className="ajuda" style={{ display: "block", marginBottom: "0.75rem" }}>
+                  {combustivelManual
+                    ? "Digite exatamente como consta na tabela de produtos da ANP (SIMP). O código tem 9 dígitos."
+                    : "Preenchidos automaticamente com o texto oficial da ANP. Confira antes de salvar."}
+                </span>
+              </>
+            )}
+
+            {combustivelDaLista?.monofasico && !cstMonofasico && (
+              <span className="ajuda" style={{ display: "block", marginBottom: "0.75rem" }}>
+                Este combustível costuma ser tributado em regime monofásico: confira se o CST escolhido
+                acima é um dos monofásicos (02, 15, 53 ou 61).
+              </span>
+            )}
+
+            {pedePbio && (
+              <div className="form-linha">
+                <label htmlFor="percentual_biodiesel">Percentual de biodiesel (%)</label>
+                <input
+                  id="percentual_biodiesel" type="number" min="0" max="100" step="any"
+                  value={form.percentual_biodiesel ?? ""}
+                  onChange={(e) => atualizarCampo("percentual_biodiesel", e.target.value)}
+                />
+                <span className="ajuda">
+                  {combustivelDaLista?.pbioSugerido
+                    ? `Valor sugerido pela tabela: ${combustivelDaLista.pbioSugerido}%. Ajuste se o percentual vigente for outro.`
+                    : "Informe o percentual de biodiesel vigente na mistura deste combustível."}
+                </span>
+              </div>
+            )}
+
+            {cstMonofasico && (
+              <div className="form-linha">
+                <label htmlFor="aliquota_ad_rem_icms">Alíquota ad rem do ICMS (R$ por litro)</label>
+                <input
+                  id="aliquota_ad_rem_icms" type="number" min="0.0001" step="any"
+                  value={form.aliquota_ad_rem_icms ?? ""}
+                  onChange={(e) => atualizarCampo("aliquota_ad_rem_icms", e.target.value)}
+                />
+                <span className="ajuda">
+                  Valor em reais por litro definido no convênio do ICMS monofásico.
+                </span>
+              </div>
+            )}
+          </section>
+        </PainelLateral>
       )}
     </div>
   );

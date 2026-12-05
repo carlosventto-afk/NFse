@@ -183,7 +183,7 @@ hr { border: none; border-top: 1px solid var(--linha); margin: 1.25rem 0; }
 .grade-campos .form-linha { margin-bottom: 0; }
 .grade-campos .campo-largo { grid-column: 1 / -1; }
 
-.linha-campos { display: flex; gap: 1rem; }
+.linha-campos { display: flex; gap: 1rem; margin-bottom: 0.9rem; }
 .linha-campos .form-linha { flex: 1; margin-bottom: 0; min-width: 0; }
 .botoes { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
@@ -1016,5 +1016,69 @@ a.botao-link {
   color: #8a5a0a;
   font-size: 11.5px;
   font-weight: 500;
+  vertical-align: 1px;
+}
+
+/* -- painel lateral (registro aberto sobre a lista) ---------------------- */
+
+.lateral-fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(10, 30, 40, 0.32);
+}
+.lateral {
+  width: min(600px, 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--papel);
+  box-shadow: -8px 0 32px rgba(10, 40, 52, 0.2);
+  animation: lateral-entra 0.18s ease-out;
+}
+@keyframes lateral-entra { from { transform: translateX(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+.lateral-cabecalho {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-top: 3px solid var(--mare);
+  border-bottom: 1px solid var(--linha);
+}
+.lateral-cabecalho h2 { margin: 0; font-size: 17px; font-weight: 500; }
+.lateral-cabecalho p { margin: 0.2rem 0 0; color: var(--ardosia); font-size: 13px; }
+.lateral-corpo { flex: 1; overflow-y: auto; padding: 1.1rem 1.25rem 1.5rem; }
+.lateral-rodape {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.8rem 1.25rem;
+  border-top: 1px solid var(--linha);
+  background: var(--papel-alt);
+}
+.lateral-rodape .erro { margin: 0 0 0 0.5rem; font-size: 13px; }
+
+/* grupo de campos dentro do painel lateral */
+.grupo-campos + .grupo-campos { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--linha); }
+.grupo-campos > h3 { margin: 0 0 0.85rem; font-size: 13.5px; }
+.grupo-campos > .ajuda { display: block; margin: -0.4rem 0 0.9rem; }
+
+/* busca local acima de uma grade */
+.busca-grade { position: relative; display: flex; align-items: center; }
+.busca-grade svg { position: absolute; left: 0.6rem; color: var(--apagado); pointer-events: none; }
+.busca-grade input { width: 260px; height: 32px; padding-left: 2rem; }
+
+.etiqueta-neutra {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0 6px;
+  border-radius: var(--raio-controle);
+  background: var(--papel-alt);
+  border: 1px solid var(--linha);
+  color: var(--ardosia);
+  font-size: 11.5px;
   vertical-align: 1px;
 }

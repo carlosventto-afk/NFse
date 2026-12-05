@@ -1,6 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type InputHTMLAttributes } from "react";
+import { Plus, Search } from "lucide-react";
 import { atualizarCliente, criarCliente, listarClientes } from "../api/clientes";
 import type { Cliente, ClienteForm } from "../api/types";
+import CabecalhoPagina from "../components/CabecalhoPagina";
+import PainelLateral from "../components/PainelLateral";
+import { formatarDocumento, plural } from "../lib/formato";
 
 const VAZIO: ClienteForm = {
   cpf_cnpj: "", nome: "", email: "", telefone: "", inscricao_estadual: "",
@@ -8,7 +12,9 @@ const VAZIO: ClienteForm = {
   bairro: "", municipio_ibge: "", uf: "", cep: "",
 };
 
-function normalizar(dados: ClienteForm): ClienteForm {
+type Aba = "ativos" | "inativos" | "todos";
+
+function normalizarForm(dados: ClienteForm): ClienteForm {
   const limpo = { ...dados } as unknown as Record<string, string | boolean | null | undefined>;
   Object.keys(limpo).forEach((chave) => {
     if (limpo[chave] === "") {
@@ -18,33 +24,71 @@ function normalizar(dados: ClienteForm): ClienteForm {
   return limpo as unknown as ClienteForm;
 }
 
+function semAcento(texto: string): string {
+  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
 export default function ClientesPage() {
   const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [aberto, setAberto] = useState(false);
   const [editando, setEditando] = useState<Cliente | null>(null);
   const [form, setForm] = useState<ClienteForm>(VAZIO);
   const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
   const [carregando, setCarregando] = useState(true);
+  const [aba, setAba] = useState<Aba>("ativos");
+  const [busca, setBusca] = useState("");
 
   async function carregar() {
     setCarregando(true);
-    const lista = await listarClientes();
-    setClientes(lista);
-    setCarregando(false);
+    try {
+      setClientes(await listarClientes());
+    } finally {
+      setCarregando(false);
+    }
   }
 
   useEffect(() => {
     carregar();
   }, []);
 
-  function iniciarEdicao(cliente: Cliente) {
-    setEditando(cliente);
+  const contagem = useMemo(() => ({
+    ativos: clientes.filter((c) => c.ativo).length,
+    inativos: clientes.filter((c) => !c.ativo).length,
+    todos: clientes.length,
+  }), [clientes]);
+
+  const visiveis = useMemo(() => {
+    const termo = semAcento(busca.trim());
+    const digitos = busca.replace(/\D/g, "");
+    return clientes
+      .filter((c) => (aba === "todos" ? true : aba === "ativos" ? c.ativo : !c.ativo))
+      .filter((c) => {
+        if (!termo) return true;
+        if (semAcento(c.nome).includes(termo)) return true;
+        if (c.email && semAcento(c.email).includes(termo)) return true;
+        return digitos.length > 0 && (c.cpf_cnpj ?? "").includes(digitos);
+      });
+  }, [clientes, aba, busca]);
+
+  function abrirEdicao(cliente: Cliente) {
     const { id: _id, ...resto } = cliente;
+    setEditando(cliente);
     setForm(resto);
+    setErro(null);
+    setAberto(true);
   }
 
-  function iniciarNovo() {
+  function abrirNovo() {
     setEditando(null);
     setForm(VAZIO);
+    setErro(null);
+    setAberto(true);
+  }
+
+  function fechar() {
+    setAberto(false);
+    setEditando(null);
   }
 
   function atualizarCampo(campo: keyof ClienteForm, valor: string) {
@@ -54,16 +98,19 @@ export default function ClientesPage() {
   async function salvar(evento: FormEvent) {
     evento.preventDefault();
     setErro(null);
+    setSalvando(true);
     try {
       if (editando) {
-        await atualizarCliente(editando.id, { ...normalizar(form), ativo: editando.ativo });
+        await atualizarCliente(editando.id, { ...normalizarForm(form), ativo: editando.ativo });
       } else {
-        await criarCliente(normalizar(form));
+        await criarCliente(normalizarForm(form));
       }
-      iniciarNovo();
+      fechar();
       await carregar();
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Nao foi possivel salvar o cliente");
+      setErro(e instanceof Error ? e.message : "Não foi possível salvar o cliente");
+    } finally {
+      setSalvando(false);
     }
   }
 
@@ -73,98 +120,131 @@ export default function ClientesPage() {
     await carregar();
   }
 
+  function campo(id: keyof ClienteForm, rotulo: string, extra: InputHTMLAttributes<HTMLInputElement> = {}, largo = false) {
+    return (
+      <div className={`form-linha${largo ? " campo-largo" : ""}`}>
+        <label htmlFor={id}>{rotulo}</label>
+        <input id={id} value={(form[id] as string | null) ?? ""} onChange={(e) => atualizarCampo(id, e.target.value)} {...extra} />
+      </div>
+    );
+  }
+
   return (
     <div>
-      <h1>Clientes</h1>
-      <form onSubmit={salvar} className="cartao" style={{ margin: 0, marginBottom: "1.5rem" }}>
-        <h2>{editando ? `Editando ${editando.nome}` : "Novo cliente"}</h2>
-        <div className="form-linha">
-          <label htmlFor="nome">Nome</label>
-          <input id="nome" required value={form.nome ?? ""} onChange={(e) => atualizarCampo("nome", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="cpf_cnpj">CPF/CNPJ</label>
-          <input id="cpf_cnpj" value={form.cpf_cnpj ?? ""} onChange={(e) => atualizarCampo("cpf_cnpj", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="email">E-mail</label>
-          <input id="email" value={form.email ?? ""} onChange={(e) => atualizarCampo("email", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="telefone">Telefone</label>
-          <input id="telefone" value={form.telefone ?? ""} onChange={(e) => atualizarCampo("telefone", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="ie">Inscricao estadual</label>
-          <input id="ie" value={form.inscricao_estadual ?? ""} onChange={(e) => atualizarCampo("inscricao_estadual", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="im">Inscricao municipal</label>
-          <input id="im" value={form.inscricao_municipal ?? ""} onChange={(e) => atualizarCampo("inscricao_municipal", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="logradouro">Logradouro</label>
-          <input id="logradouro" value={form.logradouro ?? ""} onChange={(e) => atualizarCampo("logradouro", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="numero">Numero</label>
-          <input id="numero" value={form.numero ?? ""} onChange={(e) => atualizarCampo("numero", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="complemento">Complemento</label>
-          <input id="complemento" value={form.complemento ?? ""} onChange={(e) => atualizarCampo("complemento", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="bairro">Bairro</label>
-          <input id="bairro" value={form.bairro ?? ""} onChange={(e) => atualizarCampo("bairro", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="municipio_ibge">Codigo IBGE do municipio</label>
-          <input id="municipio_ibge" value={form.municipio_ibge ?? ""} onChange={(e) => atualizarCampo("municipio_ibge", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="uf">UF</label>
-          <input id="uf" maxLength={2} value={form.uf ?? ""} onChange={(e) => atualizarCampo("uf", e.target.value)} />
-        </div>
-        <div className="form-linha">
-          <label htmlFor="cep">CEP</label>
-          <input id="cep" value={form.cep ?? ""} onChange={(e) => atualizarCampo("cep", e.target.value)} />
-        </div>
-        {erro && <p className="erro">{erro}</p>}
-        <button type="submit">{editando ? "Salvar alteracoes" : "Criar cliente"}</button>
-        {editando && <button type="button" className="secundario" onClick={iniciarNovo}>Cancelar edicao</button>}
-      </form>
+      <CabecalhoPagina
+        titulo="Clientes"
+        acoes={<button onClick={abrirNovo}><Plus size={16} aria-hidden="true" />Novo cliente</button>}
+      />
 
-      {carregando ? (
-        <p>Carregando...</p>
-      ) : (
-        <div className="painel-tabela">
+      <div className="painel-tabela">
+        <div className="abas" role="tablist" aria-label="Filtrar clientes">
+          {([["ativos", "Ativos"], ["inativos", "Inativos"], ["todos", "Todos"]] as const).map(([chave, rotulo]) => (
+            <button key={chave} role="tab" className="aba" aria-selected={aba === chave} onClick={() => setAba(chave)}>
+              {rotulo}<span className="aba-contagem">{contagem[chave]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="barra-grade">
+          <div className="busca-grade">
+            <Search size={15} aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Buscar por nome, e-mail ou documento"
+              aria-label="Buscar cliente"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {carregando && clientes.length === 0 ? (
+          <div className="grade-vazia">Carregando clientes…</div>
+        ) : visiveis.length === 0 ? (
+          <div className="grade-vazia">
+            <strong>{busca ? `Nenhum cliente com “${busca}”.` : "Nenhum cliente aqui."}</strong>
+            <button className="link-acao" onClick={abrirNovo}>Cadastrar um cliente</button>
+          </div>
+        ) : (
           <div className="rolagem-tabela">
             <table>
               <thead>
                 <tr>
-                  <th>Nome</th><th>CPF/CNPJ</th><th>E-mail</th><th>Status</th><th></th>
+                  <th>Nome</th><th>CPF/CNPJ</th><th>E-mail</th><th>UF</th><th>Situação</th>
+                  <th className="col-acoes"><span className="sr-only">Ações</span></th>
                 </tr>
               </thead>
               <tbody>
-                {clientes.map((cliente) => (
+                {visiveis.map((cliente) => (
                   <tr key={cliente.id}>
-                    <td>{cliente.nome}</td>
-                    <td className="num">{cliente.cpf_cnpj ?? "-"}</td>
-                    <td>{cliente.email ?? "-"}</td>
-                    <td><span className={`pilula ${cliente.ativo ? "autorizada" : "cancelada"}`}>{cliente.ativo ? "Ativo" : "Inativo"}</span></td>
                     <td>
-                      <button className="secundario" onClick={() => iniciarEdicao(cliente)}>Editar</button>
-                      <button className={cliente.ativo ? "perigo" : ""} onClick={() => alternarAtivo(cliente)}>
-                        {cliente.ativo ? "Inativar" : "Reativar"}
-                      </button>
+                      <button className="link-acao" onClick={() => abrirEdicao(cliente)}>{cliente.nome}</button>
+                    </td>
+                    <td className="num">{formatarDocumento(cliente.cpf_cnpj)}</td>
+                    <td className="col-secundaria">{cliente.email ?? "—"}</td>
+                    <td className="col-secundaria">{cliente.uf ?? "—"}</td>
+                    <td>
+                      <span className={`pilula ${cliente.ativo ? "autorizada" : "cancelada"}`}>
+                        {cliente.ativo ? "Ativo" : "Inativo"}
+                      </span>
+                    </td>
+                    <td className="col-acoes">
+                      <div className="celula-acoes">
+                        <button className="secundario" onClick={() => abrirEdicao(cliente)}>Editar</button>
+                        <button className={cliente.ativo ? "acao-texto perigo" : "acao-texto"} onClick={() => alternarAtivo(cliente)}>
+                          {cliente.ativo ? "Inativar" : "Reativar"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        )}
+        <div className="rodape-grade">
+          <span><strong>{plural(visiveis.length, "cliente", "clientes")}</strong></span>
         </div>
+      </div>
+
+      {aberto && (
+        <PainelLateral
+          titulo={editando ? editando.nome : "Novo cliente"}
+          subtitulo={editando ? "Editar cadastro" : "O tomador que aparece na nota"}
+          aoFechar={fechar}
+          aoEnviar={salvar}
+          rodape={
+            <>
+              <button type="submit" disabled={salvando}>{salvando ? "Salvando…" : editando ? "Salvar alterações" : "Criar cliente"}</button>
+              <button type="button" className="secundario" onClick={fechar}>Cancelar</button>
+              {erro && <span className="erro" role="alert">{erro}</span>}
+            </>
+          }
+        >
+          <section className="grupo-campos">
+            <h3>Identificação</h3>
+            <div className="grade-campos">
+              {campo("nome", "Nome ou razão social", { required: true }, true)}
+              {campo("cpf_cnpj", "CPF ou CNPJ", { inputMode: "numeric" })}
+              {campo("telefone", "Telefone", { inputMode: "tel" })}
+              {campo("email", "E-mail", { type: "email" }, true)}
+              {campo("inscricao_estadual", "Inscrição estadual")}
+              {campo("inscricao_municipal", "Inscrição municipal")}
+            </div>
+          </section>
+          <section className="grupo-campos">
+            <h3>Endereço</h3>
+            <span className="ajuda">Opcional na NFS-e; obrigatório para o destinatário de NF-e.</span>
+            <div className="grade-campos">
+              {campo("logradouro", "Logradouro", {}, true)}
+              {campo("numero", "Número")}
+              {campo("complemento", "Complemento")}
+              {campo("bairro", "Bairro")}
+              {campo("cep", "CEP", { inputMode: "numeric" })}
+              {campo("municipio_ibge", "Código IBGE do município", { inputMode: "numeric" })}
+              {campo("uf", "UF", { maxLength: 2 })}
+            </div>
+          </section>
+        </PainelLateral>
       )}
     </div>
   );
