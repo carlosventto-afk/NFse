@@ -5,8 +5,8 @@ import {
   Menu, PackagePlus, Package, Search, Settings, Tag, Upload, Users, type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { obterMinhaEmpresa } from "../api/empresas";
-import type { EmpresaDetalhe } from "../api/types";
+import { obterEmpresaAtiva } from "../api/empresas";
+import type { EmpresaAtiva } from "../api/types";
 import { formatarDocumento } from "../lib/formato";
 import LogoVTR from "./LogoVTR";
 
@@ -145,7 +145,7 @@ export default function Layout() {
   const local = useLocation();
   const [menuAberto, setMenuAberto] = useState(false);
   const [menuUsuario, setMenuUsuario] = useState(false);
-  const [empresa, setEmpresa] = useState<EmpresaDetalhe | null>(null);
+  const [empresa, setEmpresa] = useState<EmpresaAtiva | null>(null);
   const [recolhido, setRecolhido] = useState(() => {
     try {
       return localStorage.getItem(CHAVE_RECOLHIDA) === "1";
@@ -156,11 +156,12 @@ export default function Layout() {
 
   const empresaAtiva = empresas.find((e) => e.empresa_id === payload?.empresa_id);
 
-  // Razao social e ambiente vem do cadastro da empresa -- o token so traz o id.
+  // Razao social e ambiente vem de /empresas/ativa (aberto a operador) -- o
+  // token so traz o id.
   useEffect(() => {
     if (!payload?.empresa_id) return;
     let cancelado = false;
-    obterMinhaEmpresa()
+    obterEmpresaAtiva()
       .then((dados) => { if (!cancelado) setEmpresa(dados); })
       .catch(() => { if (!cancelado) setEmpresa(null); });
     return () => { cancelado = true; };

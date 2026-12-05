@@ -201,6 +201,19 @@ class EmpresaResumoOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class EmpresaAtivaOut(BaseModel):
+    """O minimo da empresa ativa pra barra superior do frontend -- aberto a
+    qualquer membro, ao contrario de EmpresaDetalheOut (/mim, so admin).
+    Nao acrescentar campo de cadastro aqui: viraria atalho pro operador
+    ler o que /mim protege."""
+
+    cnpj: str
+    razao_social: str | None
+    ambiente: str
+
+    model_config = {"from_attributes": True}
+
+
 class PlanoOut(BaseModel):
     id: uuid.UUID
     nome: str

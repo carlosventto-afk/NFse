@@ -170,6 +170,13 @@ export interface Numeracao {
   proximo_numero: number;
 }
 
+/** O minimo da empresa ativa (GET /api/empresas/ativa), aberto a operador. */
+export interface EmpresaAtiva {
+  cnpj: string;
+  razao_social: string | null;
+  ambiente: string;
+}
+
 export interface EmpresaResumo {
   id: string;
   cnpj: string;

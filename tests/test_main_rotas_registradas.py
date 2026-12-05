@@ -25,6 +25,7 @@ def test_todas_as_rotas_esperadas_estao_registradas():
         "/api/modelos-descricao/{modelo_id}",
         "/api/empresas",
         "/api/empresas/mim",
+        "/api/empresas/ativa",
         "/api/empresas/numeracao",
         "/api/empresas/numeracao-nfe",
         "/api/planos",

@@ -15,11 +15,12 @@ from app.adapters.spedy_client import SpedyClient, SpedyError
 from app.db import get_db
 from app.models import AmbienteEnum, Emissao, EmissaoNfe, Empresa, PapelUsuario, Usuario, UsuarioEmpresa
 from app.schemas import (
-    EmpresaDetalheOut, EmpresaResumoOut, NumeracaoIn, NumeracaoNfeIn, NumeracaoNfeOut, NumeracaoOut,
+    EmpresaAtivaOut, EmpresaDetalheOut, EmpresaResumoOut, NumeracaoIn, NumeracaoNfeIn, NumeracaoNfeOut, NumeracaoOut,
     VincularUsuarioIn,
 )
 from app.security import (
     ContextoAutenticado, exigir_admin_empresa, exigir_admin_plataforma, get_contexto_autenticado,
+    get_empresa_ativa,
 )
 from nfse_core import CertificateError, conferir_titularidade, inspecionar
 from scripts.criar_empresa import criar_empresa
@@ -130,6 +131,16 @@ async def vincular_usuario_a_empresa(
         UsuarioEmpresa(usuario_id=usuario.id, empresa_id=empresa_id, papel=PapelUsuario(dados.papel))
     )
     await session.commit()
+
+
+@router.get("/ativa", response_model=EmpresaAtivaOut)
+async def obter_empresa_ativa(
+    contexto: ContextoAutenticado = Depends(get_empresa_ativa),
+    session: AsyncSession = Depends(get_db),
+) -> Empresa:
+    # Qualquer membro (operador incluido): a barra superior mostra razao
+    # social e ambiente pra ninguem emitir em producao achando que testa.
+    return await session.get(Empresa, contexto.empresa_id)
 
 
 @router.get("/mim", response_model=EmpresaDetalheOut)

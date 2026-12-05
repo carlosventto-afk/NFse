@@ -1,5 +1,5 @@
 import { apiFetch, apiFetchJson } from "./client";
-import type { EmpresaCriada, EmpresaDetalhe, EmpresaResumo, Numeracao } from "./types";
+import type { EmpresaAtiva, EmpresaCriada, EmpresaDetalhe, EmpresaResumo, Numeracao } from "./types";
 
 export interface DadosEmpresaForm {
   cnpj: string;
@@ -37,6 +37,10 @@ export function criarEmpresa(dados: DadosEmpresaForm, pfx: File): Promise<Empres
   Object.entries(dadosLimpos).forEach(([chave, valor]) => formulario.append(chave, valor));
   formulario.append("pfx", pfx);
   return apiFetch<EmpresaCriada>("/api/empresas", { method: "POST", body: formulario });
+}
+
+export function obterEmpresaAtiva(): Promise<EmpresaAtiva> {
+  return apiFetch<EmpresaAtiva>("/api/empresas/ativa");
 }
 
 export function obterMinhaEmpresa(): Promise<EmpresaDetalhe> {

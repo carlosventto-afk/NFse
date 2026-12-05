@@ -18,6 +18,10 @@ async function mockarApi(page: Page) {
 
     if (caminho === "/api/auth/empresas") return json(route, fx.EMPRESAS_VINCULADAS);
     if (caminho === "/api/empresas/mim") return json(route, fx.EMPRESA_DETALHE);
+    if (caminho === "/api/empresas/ativa") {
+      const { cnpj, razao_social, ambiente } = fx.EMPRESA_DETALHE;
+      return json(route, { cnpj, razao_social, ambiente });
+    }
     if (caminho === "/api/empresas/numeracao") return json(route, fx.NUMERACAO);
     if (caminho === "/api/empresas/numeracao-nfe") return json(route, fx.NUMERACAO_NFE);
     if (caminho.startsWith("/api/dashboard/resumo")) return json(route, fx.DASHBOARD);
