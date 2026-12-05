@@ -164,7 +164,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; padding
 .erro-texto {
   color: var(--erro);
   font-size: 12.5px;
-  max-width: 280px;
+  max-width: 230px;
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -580,6 +580,21 @@ td.col-secundaria { color: var(--ardosia); }
 .grade-vazia { padding: 3rem 1.5rem; text-align: center; color: var(--ardosia); }
 .grade-vazia strong { display: block; color: var(--grafite); font-weight: 600; margin-bottom: 0.25rem; }
 
+/* celulas da grade nao quebram linha; a grade rola na horizontal e a
+   coluna de acoes fica presa a direita, senao os botoes da linha somem
+   pra fora da tela em telas menores. */
+.rolagem-tabela td { white-space: nowrap; }
+.rolagem-tabela th.col-acoes, .rolagem-tabela td.col-acoes {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--papel);
+  box-shadow: inset 1px 0 0 var(--linha);
+}
+.rolagem-tabela thead th.col-acoes { background: var(--papel-alt); }
+.rolagem-tabela tbody tr:hover td.col-acoes { background: #f3f8fa; }
+.rolagem-tabela tbody tr.selecionada td.col-acoes { background: #e8f2f6; }
+
 .celula-acoes { display: flex; gap: 0.35rem; align-items: center; justify-content: flex-end; }
 .celula-acoes button { height: 30px; padding: 0 0.7rem; font-size: 13px; }
 
@@ -971,4 +986,40 @@ details.secao-config[open] .seta { transform: rotate(180deg); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* -- utilitarios ---------------------------------------------------------- */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* <Link> com cara de .acao-texto */
+a.botao-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: var(--raio-controle);
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.etiqueta-homologacao {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0 6px;
+  border-radius: var(--raio-controle);
+  background: #fbf0dc;
+  color: #8a5a0a;
+  font-size: 11.5px;
+  font-weight: 500;
+  vertical-align: 1px;
 }
