@@ -1,42 +1,151 @@
-import { useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import {
+  Building2, ChevronDown, ChevronsLeft, ChevronsRight, FilePlus2, FileText, LayoutDashboard,
+  Menu, PackagePlus, Package, Search, Settings, Tag, Upload, Users, type LucideIcon,
+} from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { obterMinhaEmpresa } from "../api/empresas";
+import type { EmpresaDetalhe } from "../api/types";
+import { formatarDocumento } from "../lib/formato";
 import LogoVTR from "./LogoVTR";
 
-const GRUPOS_NAV = [
-  {
-    rotulo: "Operação",
-    itens: [
-      { to: "/painel", label: "Painel", icone: "📊" },
-      { to: "/emissoes", label: "Emissões", icone: "📄" },
-      { to: "/emissao-avulsa", label: "Emissão avulsa", icone: "➕" },
-      { to: "/clientes", label: "Clientes", icone: "👥" },
-      { to: "/importar-csv", label: "Importar vendas", icone: "⇪" },
-    ],
-  },
-  {
-    rotulo: "Mercadorias (NF-e)",
-    itens: [
-      { to: "/notas-nfe", label: "Notas NF-e", icone: "📦" },
-      { to: "/emitir-nfe", label: "Emitir NF-e", icone: "➕" },
-      { to: "/produtos", label: "Produtos", icone: "🏷" },
-    ],
-  },
-  {
-    rotulo: "Empresa",
-    itens: [
-      { to: "/cadastro-empresa", label: "Cadastrar empresa", icone: "🏢" },
-      { to: "/editar-empresa", label: "Configurações", icone: "⚙" },
-    ],
-  },
+interface ItemNav {
+  to: string;
+  label: string;
+  icone: LucideIcon;
+  // termos extras para a busca de telas na barra superior
+  termos?: string;
+}
+
+// Grupos separados por filete, sem rotulo: os nomes dos itens ja dizem a
+// que se referem (NFS-e no primeiro bloco, NF-e no segundo).
+const GRUPOS_NAV: ItemNav[][] = [
+  [
+    { to: "/painel", label: "Painel", icone: LayoutDashboard, termos: "dashboard resumo inicio" },
+    { to: "/emissoes", label: "Emissões", icone: FileText, termos: "notas nfse lista rejeitadas autorizadas" },
+    { to: "/emissao-avulsa", label: "Emitir nota avulsa", icone: FilePlus2, termos: "nova nfse manual emissao" },
+    { to: "/importar-csv", label: "Importar vendas", icone: Upload, termos: "stone planilha csv xlsx relatorio" },
+    { to: "/clientes", label: "Clientes", icone: Users, termos: "tomador cadastro" },
+  ],
+  [
+    { to: "/notas-nfe", label: "Notas NF-e", icone: Package, termos: "mercadoria danfe" },
+    { to: "/emitir-nfe", label: "Emitir NF-e", icone: PackagePlus, termos: "mercadoria nova" },
+    { to: "/produtos", label: "Produtos", icone: Tag, termos: "ncm cfop combustivel anp" },
+  ],
+  [
+    { to: "/editar-empresa", label: "Configurações", icone: Settings, termos: "empresa certificado numeracao serie" },
+    { to: "/cadastro-empresa", label: "Cadastrar empresa", icone: Building2, termos: "nova empresa cnpj" },
+  ],
 ];
 
+const TODOS_ITENS = GRUPOS_NAV.flat();
 const CHAVE_RECOLHIDA = "nfse.menuRecolhido";
+
+function normalizar(texto: string): string {
+  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+function BuscaTelas() {
+  const navegar = useNavigate();
+  const campo = useRef<HTMLInputElement>(null);
+  const [termo, setTermo] = useState("");
+  const [aberta, setAberta] = useState(false);
+  const [destaque, setDestaque] = useState(0);
+
+  const resultados = useMemo(() => {
+    const busca = normalizar(termo.trim());
+    if (!busca) return TODOS_ITENS;
+    return TODOS_ITENS.filter((item) => normalizar(`${item.label} ${item.termos ?? ""}`).includes(busca));
+  }, [termo]);
+
+  // "/" leva o foco pra busca, como nos ERPs de mercado -- menos quando a
+  // pessoa ja esta digitando em algum campo.
+  useEffect(() => {
+    function aoTeclar(evento: globalThis.KeyboardEvent) {
+      const alvo = evento.target as HTMLElement;
+      const digitando = alvo.closest("input, textarea, select, [contenteditable]");
+      if (evento.key === "/" && !digitando) {
+        evento.preventDefault();
+        campo.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, []);
+
+  function ir(item: ItemNav) {
+    navegar(item.to);
+    setTermo("");
+    setAberta(false);
+    campo.current?.blur();
+  }
+
+  function aoTeclarNoCampo(evento: KeyboardEvent<HTMLInputElement>) {
+    if (evento.key === "ArrowDown") {
+      evento.preventDefault();
+      setDestaque((d) => Math.min(d + 1, resultados.length - 1));
+    } else if (evento.key === "ArrowUp") {
+      evento.preventDefault();
+      setDestaque((d) => Math.max(d - 1, 0));
+    } else if (evento.key === "Enter" && resultados[destaque]) {
+      ir(resultados[destaque]);
+    } else if (evento.key === "Escape") {
+      setAberta(false);
+      campo.current?.blur();
+    }
+  }
+
+  return (
+    <div className="barra-busca">
+      <Search size={16} className="icone-busca" aria-hidden="true" />
+      <input
+        ref={campo}
+        type="search"
+        placeholder="Ir para tela   ( / )"
+        aria-label="Ir para tela"
+        role="combobox"
+        aria-expanded={aberta}
+        aria-controls="busca-telas-lista"
+        value={termo}
+        onChange={(e) => { setTermo(e.target.value); setDestaque(0); setAberta(true); }}
+        onFocus={() => setAberta(true)}
+        onBlur={() => setTimeout(() => setAberta(false), 120)}
+        onKeyDown={aoTeclarNoCampo}
+      />
+      {aberta && (
+        <ul className="barra-busca-lista" id="busca-telas-lista" role="listbox">
+          {resultados.length === 0 && <li className="barra-busca-vazio">Nenhuma tela com “{termo}”.</li>}
+          {resultados.map((item, i) => {
+            const Icone = item.icone;
+            return (
+              <li key={item.to}>
+                <a
+                  href={item.to}
+                  role="option"
+                  aria-selected={i === destaque}
+                  onMouseDown={(e) => { e.preventDefault(); ir(item); }}
+                  onMouseEnter={() => setDestaque(i)}
+                >
+                  <Icone size={16} aria-hidden="true" />
+                  {item.label}
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function Layout() {
   const { payload, empresas, logout } = useAuth();
   const navegar = useNavigate();
+  const local = useLocation();
   const [menuAberto, setMenuAberto] = useState(false);
+  const [menuUsuario, setMenuUsuario] = useState(false);
+  const [empresa, setEmpresa] = useState<EmpresaDetalhe | null>(null);
   const [recolhido, setRecolhido] = useState(() => {
     try {
       return localStorage.getItem(CHAVE_RECOLHIDA) === "1";
@@ -46,6 +155,18 @@ export default function Layout() {
   });
 
   const empresaAtiva = empresas.find((e) => e.empresa_id === payload?.empresa_id);
+
+  // Razao social e ambiente vem do cadastro da empresa -- o token so traz o id.
+  useEffect(() => {
+    if (!payload?.empresa_id) return;
+    let cancelado = false;
+    obterMinhaEmpresa()
+      .then((dados) => { if (!cancelado) setEmpresa(dados); })
+      .catch(() => { if (!cancelado) setEmpresa(null); });
+    return () => { cancelado = true; };
+  }, [payload?.empresa_id]);
+
+  useEffect(() => { setMenuAberto(false); setMenuUsuario(false); }, [local.pathname]);
 
   function sair() {
     logout();
@@ -64,59 +185,117 @@ export default function Layout() {
     });
   }
 
+  const cnpj = empresa?.cnpj ?? empresaAtiva?.cnpj;
+  const producao = empresa?.ambiente === "producao";
+
   return (
     <div className={`shell${menuAberto ? " menu-aberto" : ""}${recolhido ? " menu-recolhido" : ""}`}>
-      <aside className="sidebar">
-        <div className="marca">
+      <header className="barra">
+        <button
+          className="btn-menu"
+          onClick={() => setMenuAberto((v) => !v)}
+          aria-label={menuAberto ? "Fechar menu" : "Abrir menu"}
+          aria-expanded={menuAberto}
+        >
+          <Menu size={20} />
+        </button>
+        <Link to="/painel" className="barra-marca">
           <LogoVTR variante="contorno" tamanho={26} />
-          <span className="marca-nome">
-            <span className="wordmark">VTR</span> NFS-e
-          </span>
+          <span className="marca-nome"><span className="wordmark">VTR</span> NFS-e</span>
+        </Link>
+
+        <BuscaTelas />
+
+        <div className="barra-direita">
+          {cnpj && (
+            empresas.length > 1 ? (
+              <button
+                className="barra-segmento"
+                onClick={() => navegar("/selecionar-empresa")}
+                title="Trocar de empresa"
+              >
+                <span className="barra-empresa">
+                  <strong>{empresa?.razao_social ?? "Empresa"}</strong>
+                  <span>{formatarDocumento(cnpj)}</span>
+                </span>
+                <ChevronDown size={16} aria-hidden="true" />
+              </button>
+            ) : (
+              <div className="barra-segmento">
+                <span className="barra-empresa">
+                  <strong>{empresa?.razao_social ?? "Empresa"}</strong>
+                  <span>{formatarDocumento(cnpj)}</span>
+                </span>
+              </div>
+            )
+          )}
+          {empresa && (
+            <div className="barra-segmento">
+              <span
+                className={`selo-ambiente${producao ? "" : " homologacao"}`}
+                title={producao ? "Notas emitidas aqui tem valor fiscal" : "Ambiente de testes: notas sem valor fiscal"}
+              >
+                {producao ? "Produção" : "Homologação"}
+              </span>
+            </div>
+          )}
+          <div className="menu-usuario">
+            <button
+              className="barra-segmento"
+              onClick={() => setMenuUsuario((v) => !v)}
+              aria-expanded={menuUsuario}
+              aria-haspopup="menu"
+            >
+              <span className="barra-email">{payload?.sub}</span>
+              <ChevronDown size={16} aria-hidden="true" />
+            </button>
+            {menuUsuario && (
+              <div className="menu-usuario-painel" role="menu">
+                <p>{payload?.sub}</p>
+                {empresas.length > 1 && (
+                  <button role="menuitem" onClick={() => navegar("/selecionar-empresa")}>Trocar empresa</button>
+                )}
+                <button role="menuitem" onClick={sair}>Sair</button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <nav className="menu" aria-label="Menu principal">
+        {GRUPOS_NAV.map((grupo, i) => (
+          <div className="menu-grupo" key={i}>
+            {grupo.map((item) => {
+              const Icone = item.icone;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) => `nav-item${isActive ? " ativo" : ""}`}
+                  title={recolhido ? item.label : undefined}
+                >
+                  <Icone size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span className="nav-texto">{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </div>
+        ))}
+        <div className="menu-rodape">
           <button
             className="btn-recolher"
             onClick={alternarRecolhido}
             aria-label={recolhido ? "Expandir menu" : "Recolher menu"}
             title={recolhido ? "Expandir menu" : "Recolher menu"}
           >
-            ☰
+            {recolhido ? <ChevronsRight size={18} /> : <ChevronsLeft size={18} />}
+            <span className="nav-texto">Recolher menu</span>
           </button>
         </div>
-        {GRUPOS_NAV.map((grupo) => (
-          <nav className="nav-grupo" key={grupo.rotulo}>
-            <span className="nav-rotulo">{grupo.rotulo.toUpperCase()}</span>
-            {grupo.itens.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) => `nav-item${isActive ? " ativo" : ""}`}
-                onClick={() => setMenuAberto(false)}
-                title={recolhido ? item.label : undefined}
-              >
-                <span className="icone">{item.icone}</span>
-                <span className="nav-texto">{item.label}</span>
-              </NavLink>
-            ))}
-          </nav>
-        ))}
-      </aside>
+      </nav>
+      <div className="menu-fundo" onClick={() => setMenuAberto(false)} />
 
       <div className="conteudo">
-        <header className="topbar">
-          <button className="btn-menu" onClick={() => setMenuAberto((v) => !v)} aria-label="Abrir menu">☰</button>
-          <div className="topbar-conta">
-            {empresaAtiva && (
-              <>
-                <span><span className="cnpj-rotulo">CNPJ </span><span className="cnpj">{empresaAtiva.cnpj}</span></span>
-                {empresas.length > 1 && (
-                  <button className="link-acao" onClick={() => navegar("/selecionar-empresa")}>
-                    Trocar empresa
-                  </button>
-                )}
-              </>
-            )}
-            <button className="link-acao" onClick={sair}>Sair</button>
-          </div>
-        </header>
         <main>
           <Outlet />
         </main>
