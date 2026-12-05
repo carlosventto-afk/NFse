@@ -4,7 +4,10 @@ import { criarCliente, listarClientes } from "../api/clientes";
 import { emitirManual } from "../api/emissoes";
 import { listarModelosDescricao } from "../api/modelosDescricao";
 import type { Cliente, ModeloDescricao } from "../api/types";
+import { CheckCircle2 } from "lucide-react";
+import CabecalhoPagina from "../components/CabecalhoPagina";
 import ComboBox from "../components/ComboBox";
+import { formatarMoeda } from "../lib/formato";
 import GerenciarModelosModal from "../components/GerenciarModelosModal";
 
 const SERVICO_VAZIO = { descricao: "", valor: "", competencia: "" };
@@ -140,12 +143,18 @@ export default function EmissaoAvulsaPage() {
 
   return (
     <div className="pagina-emissao">
-      <h1>Emissão avulsa</h1>
-      <p className="ajuda">
-        Alternativa à importação de planilha — para empresas que não vendem por esse fluxo.
-        A nota entra na fila normal de emissão (mesma usada pelo resto do sistema); acompanhe
-        o status em <Link to="/emissoes">Emissões</Link>.
-      </p>
+      <CabecalhoPagina
+        titulo="Emitir nota avulsa"
+        descricao={<>Para vendas que não passam pela planilha da Stone. A nota entra na mesma fila de emissão do resto do sistema; acompanhe em <Link to="/emissoes">Emissões</Link>.</>}
+      />
+
+      {sucesso && (
+        <div className="faixa faixa-ok" role="status">
+          <CheckCircle2 size={20} aria-hidden="true" />
+          <div><strong>{sucesso}</strong><p>Cliente e descrição foram limpos para a próxima nota; a competência ficou.</p></div>
+          <Link to="/emissoes" className="acao-texto botao-link faixa-acao">Ver em Emissões</Link>
+        </div>
+      )}
 
       <form onSubmit={enviar}>
         <section className="secao-emissao">
@@ -274,9 +283,11 @@ export default function EmissaoAvulsaPage() {
           </div>
         </section>
 
-        {erro && <p className="erro">{erro}</p>}
-        {sucesso && <p>{sucesso}</p>}
-        <button type="submit" disabled={enviando}>{enviando ? "Enviando..." : "Emitir"}</button>
+        <div className="barra-salvar">
+          <button type="submit" disabled={enviando}>{enviando ? "Emitindo…" : "Emitir nota"}</button>
+          {servico.valor && <span className="ajuda">Valor <strong className="num" style={{ color: "var(--grafite)" }}>{formatarMoeda(servico.valor.replace(",", "."))}</strong></span>}
+          {erro && <span className="erro" role="alert">{erro}</span>}
+        </div>
       </form>
 
       {mostrarModelos && (

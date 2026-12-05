@@ -1,9 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { PackagePlus, RefreshCw } from "lucide-react";
 import { cancelarEmissaoNfe, listarEmissoesNfe, urlPdfNfe, urlXmlNfe } from "../api/emissoesNfe";
+import { listarClientes } from "../api/clientes";
 import { obterToken } from "../api/client";
-import type { EmissaoNfe } from "../api/types";
+import type { Cliente, EmissaoNfe } from "../api/types";
+import CabecalhoPagina from "../components/CabecalhoPagina";
+import MenuAcoes from "../components/MenuAcoes";
+import Modal from "../components/Modal";
 import { CLASSES_PILULA, ROTULOS_STATUS } from "../lib/status";
+import { formatarMoeda, plural } from "../lib/formato";
+
+const ABAS: Array<{ chave: string; rotulo: string; status: string[] | null }> = [
+  { chave: "", rotulo: "Todas", status: null },
+  {
+    chave: "pendente", rotulo: "Em processamento",
+    status: ["pendente", "cancelamento_pendente", "aguardando_confirmacao", "cancelamento_aguardando_confirmacao"],
+  },
+  { chave: "rejeitada", rotulo: "Rejeitadas", status: ["rejeitada", "erro_cancelamento"] },
+  { chave: "autorizada", rotulo: "Autorizadas", status: ["autorizada"] },
+  { chave: "cancelada", rotulo: "Canceladas", status: ["cancelada"] },
+];
 
 function PilulaStatus({ status }: { status: string }) {
   const classe = CLASSES_PILULA[status] ?? "cancelada";
@@ -27,10 +44,20 @@ async function extrairDetalheErro(resposta: Response, generico: string): Promise
   }
 }
 
+function valorDaNota(emissao: EmissaoNfe): number {
+  return emissao.itens.reduce((s, i) => s + Number(i.valor_total), 0);
+}
+
+function dataHora(iso: string): string {
+  return new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
 export default function NotasNfePage() {
   const [emissoes, setEmissoes] = useState<EmissaoNfe[]>([]);
+  const [clientes, setClientes] = useState<Map<string, Cliente>>(new Map());
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
+  const [aba, setAba] = useState("");
   const [cancelandoId, setCancelandoId] = useState<string | null>(null);
   const [justificativa, setJustificativa] = useState("");
 
@@ -38,7 +65,9 @@ export default function NotasNfePage() {
     setCarregando(true);
     setErro(null);
     try {
-      setEmissoes(await listarEmissoesNfe());
+      const [notas, listaClientes] = await Promise.all([listarEmissoesNfe(), listarClientes()]);
+      setEmissoes(notas);
+      setClientes(new Map(listaClientes.map((c) => [c.id, c])));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar as notas");
     } finally {
@@ -49,6 +78,13 @@ export default function NotasNfePage() {
   useEffect(() => {
     carregar();
   }, []);
+
+  const abaAtiva = ABAS.find((a) => a.chave === aba) ?? ABAS[0];
+  const contagem = useMemo(() => Object.fromEntries(
+    ABAS.map((a) => [a.chave, a.status ? emissoes.filter((e) => a.status!.includes(e.status)).length : emissoes.length]),
+  ), [emissoes]);
+  const visiveis = abaAtiva.status ? emissoes.filter((e) => abaAtiva.status!.includes(e.status)) : emissoes;
+  const valorVisivel = visiveis.reduce((soma, e) => soma + valorDaNota(e), 0);
 
   async function confirmarCancelamento(id: string) {
     setErro(null);
@@ -72,121 +108,130 @@ export default function NotasNfePage() {
     salvarBlobComoArquivo(await resposta.blob(), nomeArquivo);
   }
 
-  const totalNotas = emissoes.length;
-  const valorTotal = emissoes.reduce(
-    (soma, e) => soma + e.itens.reduce((s, i) => s + Number(i.valor_total), 0), 0,
-  );
-
   return (
     <div>
-      <h1>Notas NF-e</h1>
-      <div className="totalizador">
-        <span><strong>{totalNotas}</strong> nota{totalNotas === 1 ? "" : "s"}</span>
-        <span>Total: <strong>R$ {valorTotal.toFixed(2)}</strong></span>
-        <button className="secundario" onClick={carregar} disabled={carregando}>
-          {carregando ? "Atualizando..." : "Atualizar"}
-        </button>
-        <Link to="/emitir-nfe"><button type="button">Emitir NF-e</button></Link>
-      </div>
+      <CabecalhoPagina
+        titulo="Notas NF-e"
+        acoes={
+          <>
+            <Link to="/emitir-nfe" className="acao-texto botao-link"><PackagePlus size={16} aria-hidden="true" />Emitir NF-e</Link>
+            <button className="acao-texto" onClick={carregar} disabled={carregando}>
+              <RefreshCw size={16} aria-hidden="true" />{carregando ? "Atualizando" : "Atualizar"}
+            </button>
+          </>
+        }
+      />
 
-      {erro && <p className="erro">{erro}</p>}
+      {erro && (
+        <div className="faixa faixa-erro" role="alert"><div><strong>Algo não deu certo</strong><p>{erro}</p></div></div>
+      )}
 
-      {carregando ? (
-        <p>Carregando...</p>
-      ) : emissoes.length === 0 ? (
-        <p className="ajuda">
-          Nenhuma NF-e emitida ainda. Comece em <Link to="/emitir-nfe">Emitir NF-e</Link>.
-        </p>
-      ) : (
-        <div className="painel-tabela">
+      <div className="painel-tabela">
+        <div className="abas" role="tablist" aria-label="Filtrar por situação">
+          {ABAS.map((a) => (
+            <button key={a.chave} role="tab" className="aba" aria-selected={a.chave === abaAtiva.chave} onClick={() => setAba(a.chave)}>
+              {a.rotulo}
+              <span className={`aba-contagem${a.chave === "rejeitada" && contagem[a.chave] > 0 ? " alerta" : ""}`}>{contagem[a.chave]}</span>
+            </button>
+          ))}
+        </div>
+
+        {carregando && emissoes.length === 0 ? (
+          <div className="grade-vazia">Carregando notas…</div>
+        ) : visiveis.length === 0 ? (
+          <div className="grade-vazia">
+            <strong>{emissoes.length === 0 ? "Nenhuma NF-e emitida ainda." : `Nenhuma nota em “${abaAtiva.rotulo}”.`}</strong>
+            <Link to="/emitir-nfe">Emitir uma NF-e</Link>
+          </div>
+        ) : (
           <div className="rolagem-tabela">
             <table>
               <thead>
                 <tr>
-                  <th>Número</th><th>Status</th><th>Itens</th><th className="col-valor">Valor</th>
-                  <th>Chave de acesso</th><th>Erro</th><th></th>
+                  <th>Número</th><th>Situação</th><th>Destinatário</th><th>Criada em</th>
+                  <th className="col-valor">Itens</th><th className="col-valor">Valor</th>
+                  <th>Chave de acesso</th><th>Motivo da rejeição</th>
+                  <th className="col-acoes"><span className="sr-only">Ações</span></th>
                 </tr>
               </thead>
               <tbody>
-                {emissoes.map((emissao) => {
-                  const valor = emissao.itens.reduce((s, i) => s + Number(i.valor_total), 0);
-                  return (
-                    <tr key={emissao.id}>
-                      <td className="num">{emissao.serie}/{emissao.numero}</td>
-                      <td>
-                        <PilulaStatus status={emissao.status} />
-                        {emissao.proxima_tentativa_em && (
-                          <div className="ajuda" title={`Tentativa automática ${emissao.tentativas_reemissao}/3`}>
-                            Nova tentativa às{" "}
-                            {new Date(emissao.proxima_tentativa_em).toLocaleTimeString("pt-BR", {
-                              hour: "2-digit", minute: "2-digit",
-                            })}
-                          </div>
-                        )}
-                      </td>
-                      <td>{emissao.itens.length}</td>
-                      <td className="col-valor num">R$ {valor.toFixed(2)}</td>
-                      <td className="num">{emissao.chave_acesso ?? "—"}</td>
-                      <td>
-                        {emissao.erros ? (
-                          <span className="erro-texto" title={emissao.erros}>{emissao.erros}</span>
-                        ) : (
-                          <span className="sem-erro">—</span>
-                        )}
-                      </td>
-                      <td className="celula-acoes">
+                {visiveis.map((emissao) => (
+                  <tr key={emissao.id}>
+                    <td className="num">{emissao.serie}/{emissao.numero}</td>
+                    <td>
+                      <PilulaStatus status={emissao.status} />
+                      {emissao.proxima_tentativa_em && (
+                        <div className="ajuda" title={`Tentativa automática ${emissao.tentativas_reemissao}/3`}>
+                          Nova tentativa às{" "}
+                          {new Date(emissao.proxima_tentativa_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                        </div>
+                      )}
+                    </td>
+                    <td>{clientes.get(emissao.cliente_id)?.nome ?? "—"}</td>
+                    <td className="num col-secundaria">{dataHora(emissao.criado_em)}</td>
+                    <td className="col-valor num">{emissao.itens.length}</td>
+                    <td className="col-valor num">{formatarMoeda(valorDaNota(emissao))}</td>
+                    <td className="num col-secundaria" title={emissao.chave_acesso ?? undefined}>
+                      {emissao.chave_acesso ? `${emissao.chave_acesso.slice(0, 4)}…${emissao.chave_acesso.slice(-6)}` : "—"}
+                    </td>
+                    <td>
+                      {emissao.erros ? <span className="erro-texto" title={emissao.erros}>{emissao.erros}</span> : <span className="sem-erro">—</span>}
+                    </td>
+                    <td className="col-acoes">
+                      <div className="celula-acoes">
                         {emissao.status === "autorizada" && (
                           <>
-                            <button
-                              className="secundario"
-                              onClick={() => baixar(urlPdfNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.pdf`)}
-                            >
-                              PDF
+                            <button className="secundario" onClick={() => baixar(urlPdfNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.pdf`)}>
+                              DANFE
                             </button>
-                            <button
-                              className="secundario"
-                              onClick={() => baixar(urlXmlNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.xml`)}
-                            >
-                              XML
-                            </button>
-                            <button className="perigo" onClick={() => setCancelandoId(emissao.id)}>Cancelar</button>
+                            <MenuAcoes
+                              itens={[
+                                { rotulo: "Baixar XML", onClick: () => baixar(urlXmlNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.xml`) },
+                                { rotulo: "Copiar chave de acesso", onClick: () => navigator.clipboard?.writeText(emissao.chave_acesso ?? "") },
+                                { rotulo: "Cancelar nota", perigo: true, onClick: () => setCancelandoId(emissao.id) },
+                              ]}
+                            />
                           </>
                         )}
                         {emissao.status === "rejeitada" && (
-                          <button
-                            className="secundario"
-                            onClick={() => baixar(urlXmlNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.xml`)}
-                          >
+                          <button className="secundario" onClick={() => baixar(urlXmlNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.xml`)}>
                             XML
                           </button>
                         )}
-                      </td>
-                    </tr>
-                  );
-                })}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
+        )}
+        <div className="rodape-grade">
+          <span><strong>{plural(visiveis.length, "nota", "notas")}</strong></span>
+          <span>Total <strong>{formatarMoeda(valorVisivel)}</strong></span>
         </div>
-      )}
+      </div>
 
       {cancelandoId && (
-        <div className="cartao">
-          <h2>Cancelar NF-e</h2>
-          <p className="ajuda">
-            Registra o pedido de cancelamento (15 a 255 caracteres). O envio do evento à SEFAZ ainda
-            depende de aprovação dentro do prazo legal.
+        <Modal titulo="Cancelar NF-e" aoFechar={() => { setCancelandoId(null); setJustificativa(""); }}>
+          <p className="ajuda" style={{ marginTop: 0 }}>
+            Registra o pedido de cancelamento. O envio do evento à SEFAZ ainda depende de aprovação dentro do prazo legal.
           </p>
           <div className="form-linha">
-            <label htmlFor="justificativa">Justificativa</label>
+            <label htmlFor="justificativa">Justificativa <span className="exemplo-campo">de 15 a 255 caracteres</span></label>
             <textarea
               id="justificativa" required minLength={15} maxLength={255} value={justificativa}
               onChange={(e) => setJustificativa(e.target.value)}
             />
+            <span className="ajuda">{justificativa.trim().length}/255</span>
           </div>
-          <button onClick={() => confirmarCancelamento(cancelandoId)}>Confirmar cancelamento</button>
-          <button className="secundario" onClick={() => { setCancelandoId(null); setJustificativa(""); }}>Voltar</button>
-        </div>
+          <div className="botoes">
+            <button onClick={() => confirmarCancelamento(cancelandoId)} disabled={justificativa.trim().length < 15}>
+              Cancelar nota
+            </button>
+            <button className="secundario" onClick={() => { setCancelandoId(null); setJustificativa(""); }}>Voltar</button>
+          </div>
+        </Modal>
       )}
     </div>
   );

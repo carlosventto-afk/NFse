@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { CheckCircle2, Plus } from "lucide-react";
+import CabecalhoPagina from "../components/CabecalhoPagina";
+import { formatarMoeda } from "../lib/formato";
 import { Link } from "react-router-dom";
 import { listarClientes } from "../api/clientes";
 import { criarEmissaoNfe } from "../api/emissoesNfe";
@@ -111,11 +114,18 @@ export default function EmissaoNfePage() {
 
   return (
     <div className="pagina-emissao">
-      <h1>Emitir NF-e</h1>
-      <p className="ajuda">
-        Nota fiscal de mercadorias (modelo 55). A nota entra na fila normal de emissão; acompanhe
-        o andamento em <Link to="/notas-nfe">Notas NF-e</Link>.
-      </p>
+      <CabecalhoPagina
+        titulo="Emitir NF-e"
+        descricao={<>Nota fiscal de mercadorias (modelo 55). A nota entra na fila normal de emissão; acompanhe em <Link to="/notas-nfe">Notas NF-e</Link>.</>}
+      />
+
+      {sucesso && (
+        <div className="faixa faixa-ok" role="status">
+          <CheckCircle2 size={20} aria-hidden="true" />
+          <div><strong>{sucesso}</strong></div>
+          <Link to="/notas-nfe" className="acao-texto botao-link faixa-acao">Ver em Notas NF-e</Link>
+        </div>
+      )}
 
       <section className="secao-emissao">
         <h2>Destinatário</h2>
@@ -157,7 +167,7 @@ export default function EmissaoNfePage() {
       <section className="secao-emissao">
         <div className="rotulo-com-acao">
           <h2>Itens</h2>
-          <button type="button" className="link-acao" onClick={adicionarItem}>+ Adicionar item</button>
+          <button type="button" className="acao-texto" onClick={adicionarItem}><Plus size={16} aria-hidden="true" />Adicionar item</button>
         </div>
 
         {produtos.length === 0 && !carregando ? (
@@ -232,15 +242,13 @@ export default function EmissaoNfePage() {
         )}
       </section>
 
-      <div className="totalizador">
-        <span>Total estimado: <strong>R$ {total.toFixed(2)}</strong></span>
+      <div className="barra-salvar">
+        <button type="button" disabled={enviando || produtos.length === 0} onClick={enviar}>
+          {enviando ? "Emitindo…" : "Emitir NF-e"}
+        </button>
+        <span className="ajuda">Total estimado <strong className="num" style={{ color: "var(--grafite)" }}>{formatarMoeda(total)}</strong></span>
+        {erro && <span className="erro" role="alert">{erro}</span>}
       </div>
-
-      {erro && <p className="erro">{erro}</p>}
-      {sucesso && <p>{sucesso}</p>}
-      <button type="button" disabled={enviando || produtos.length === 0} onClick={enviar}>
-        {enviando ? "Enviando..." : "Emitir NF-e"}
-      </button>
     </div>
   );
 }
