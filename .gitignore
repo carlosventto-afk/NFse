@@ -10,3 +10,5 @@ __pycache__/
 *.pem
 *.b64.txt
 Relatorio Stone/
+frontend/e2e/capturas/
+frontend/e2e/.resultados/
