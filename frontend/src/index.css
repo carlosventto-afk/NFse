@@ -400,8 +400,8 @@ button.btn-recolher:hover { background: #e7edf0; color: var(--grafite); }
     background: transparent;
   }
   .btn-menu:hover { background: var(--mare-escuro); }
-  .menu { width: 264px; transform: translateX(-100%); box-shadow: 6px 0 28px rgba(10, 40, 52, 0.22); }
-  .shell.menu-aberto .menu { transform: translateX(0); }
+  .menu { width: 264px; transform: translateX(-100%); }
+  .shell.menu-aberto .menu { transform: translateX(0); box-shadow: 6px 0 28px rgba(10, 40, 52, 0.22); }
   .shell.menu-aberto .menu-fundo { display: block; position: fixed; inset: var(--barra-altura) 0 0 0; z-index: 15; background: rgba(10, 30, 40, 0.35); }
   .btn-recolher { display: none !important; }
   .conteudo { margin-left: 0; }
@@ -1084,3 +1084,15 @@ a.botao-link {
   font-size: 11.5px;
   vertical-align: 1px;
 }
+
+/* abas que so saltam pra uma secao da mesma pagina (Configuracoes) */
+.abas-ancora {
+  position: sticky;
+  top: var(--barra-altura);
+  z-index: 6;
+  margin: 0 0 1rem;
+  background: var(--nevoa);
+}
+a.aba { display: inline-flex; align-items: center; text-decoration: none; }
+.secao-config { scroll-margin-top: calc(var(--barra-altura) + 56px); }
+.aviso-ok { color: var(--ok); font-weight: 500; font-size: 13.5px; }

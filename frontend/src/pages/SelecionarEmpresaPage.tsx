@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import LogoVTR from "../components/LogoVTR";
+import { formatarDocumento } from "../lib/formato";
 
 export default function SelecionarEmpresaPage() {
   const { payload, empresas, trocarEmpresa } = useAuth();
@@ -30,7 +31,7 @@ export default function SelecionarEmpresaPage() {
       await trocarEmpresa(empresaId);
       navegar("/emissoes");
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Nao foi possivel trocar de empresa");
+      setErro(e instanceof Error ? e.message : "Não foi possível trocar de empresa");
     }
   }
 
@@ -40,7 +41,7 @@ export default function SelecionarEmpresaPage() {
         <div className="cartao">
           <div className="marca-auth"><LogoVTR tamanho={26} /><span className="wordmark">VTR</span> NFS-e</div>
           <h1>Nenhuma empresa cadastrada</h1>
-          <p className="ajuda">Cadastre sua primeira empresa para comecar a emitir notas.</p>
+          <p className="ajuda">Cadastre sua primeira empresa para começar a emitir notas.</p>
           <button onClick={() => navegar("/cadastro-empresa")}>Cadastrar empresa</button>
         </div>
       </div>
@@ -57,7 +58,8 @@ export default function SelecionarEmpresaPage() {
           {empresas.map((empresa) => (
             <li key={empresa.empresa_id}>
               <button className="secundario" onClick={() => selecionar(empresa.empresa_id)}>
-                {empresa.cnpj} ({empresa.papel})
+                <span className="num">{formatarDocumento(empresa.cnpj)}</span>
+                <span className="ajuda">{empresa.papel === "admin" ? "Administrador" : "Operador"}</span>
               </button>
             </li>
           ))}

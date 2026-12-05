@@ -4,6 +4,16 @@ import {
   obterNumeracaoNfe, type DadosEdicaoEmpresa,
 } from "../api/empresas";
 import { CLASS_TRIB_IBS_CBS, CST_IBS_CBS, IND_OP_IBS_CBS } from "../lib/reformaTributaria";
+import CabecalhoPagina from "../components/CabecalhoPagina";
+
+const SECOES: Array<[string, string]> = [
+  ["identificacao", "Identificação"],
+  ["tributacao", "Tributação"],
+  ["reforma", "Reforma tributária"],
+  ["numeracao", "Numeração"],
+  ["provedor", "Provedor"],
+  ["certificado", "Certificado"],
+];
 
 const VAZIO: DadosEdicaoEmpresa = {
   cnpj: "", inscricao_municipal: "", municipio_ibge: "", local_prestacao_ibge: "",
@@ -136,12 +146,20 @@ export default function EditarEmpresaPage() {
 
   return (
     <div className="pagina-config">
-      <h1>Configurações da empresa</h1>
-      <p className="ajuda">
-        Dados fiscais, numeração das notas e o provedor usado para emitir. Tudo salva junto, de uma vez.
-      </p>
+      <CabecalhoPagina
+        titulo="Configurações da empresa"
+        descricao="Dados fiscais, numeração das notas e o provedor usado para emitir. Tudo salva junto, de uma vez."
+      />
+      {/* Navegacao por secoes no lugar de abas: o formulario salva tudo de
+          uma vez e tem campos obrigatorios -- esconder secoes faria a
+          validacao do navegador falhar em campo invisivel. */}
+      <nav className="abas abas-ancora" aria-label="Seções da configuração">
+        {SECOES.map(([id, rotulo]) => (
+          <a key={id} className="aba" href={`#${id}`}>{rotulo}</a>
+        ))}
+      </nav>
       <form onSubmit={enviar}>
-        <section className="secao-config">
+        <section id="identificacao" className="secao-config">
           <h2>Identificação</h2>
           <p className="ajuda">Quem é a empresa perante a prefeitura e o sistema de notas.</p>
           <div className="grade-campos">
@@ -173,7 +191,7 @@ export default function EditarEmpresaPage() {
           </div>
         </section>
 
-        <section className="secao-config">
+        <section id="tributacao" className="secao-config">
           <h2>Tributação</h2>
           <p className="ajuda">Como o serviço desta empresa é classificado e tributado.</p>
           <div className="grade-campos">
@@ -229,7 +247,7 @@ export default function EditarEmpresaPage() {
           </div>
         </section>
 
-        <details className="secao-config" open={reformaAberta} onToggle={(e) => setReformaAberta(e.currentTarget.open)}>
+        <details id="reforma" className="secao-config" open={reformaAberta} onToggle={(e) => setReformaAberta(e.currentTarget.open)}>
           <summary>
             <span className="resumo-secao">
               <h2>Reforma tributária (IBS/CBS)</h2>
@@ -275,7 +293,7 @@ export default function EditarEmpresaPage() {
           </div>
         </details>
 
-        <section className="secao-config">
+        <section id="numeracao" className="secao-config">
           <h2>Emissão e numeração</h2>
           <p className="ajuda">Ambiente de testes ou real, e a série/número da próxima nota.</p>
           <div className="grade-campos">
@@ -321,7 +339,7 @@ export default function EditarEmpresaPage() {
           </div>
         </section>
 
-        <section className="secao-config">
+        <section id="provedor" className="secao-config">
           <h2>Provedor de emissão</h2>
           <p className="ajuda">Quem conversa com a prefeitura em nome desta empresa.</p>
           <div className="grade-campos">
@@ -392,7 +410,7 @@ export default function EditarEmpresaPage() {
           )}
         </section>
 
-        <details className="secao-config">
+        <details id="certificado" className="secao-config">
           <summary>
             <span className="resumo-secao">
               <h2>Certificado digital</h2>
@@ -420,9 +438,9 @@ export default function EditarEmpresaPage() {
         </details>
 
         <div className="barra-salvar">
-          <button type="submit" disabled={enviando}>{enviando ? "Salvando..." : "Salvar"}</button>
-          {erro && <p className="erro">{erro}</p>}
-          {sucesso && <p>{sucesso}</p>}
+          <button type="submit" disabled={enviando}>{enviando ? "Salvando…" : "Salvar configurações"}</button>
+          {erro && <span className="erro" role="alert">{erro}</span>}
+          {sucesso && <span className="aviso-ok" role="status">{sucesso}</span>}
         </div>
       </form>
     </div>
