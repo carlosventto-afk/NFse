@@ -1096,3 +1096,44 @@ a.botao-link {
 a.aba { display: inline-flex; align-items: center; text-decoration: none; }
 .secao-config { scroll-margin-top: calc(var(--barra-altura) + 56px); }
 .aviso-ok { color: var(--ok); font-weight: 500; font-size: 13.5px; }
+
+/* -- campo de municipio (busca pelo nome, grava o codigo IBGE) ------------ */
+.campo-municipio { position: relative; }
+.lista-municipios {
+  position: absolute;
+  z-index: 30;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin: 2px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 248px;
+  overflow-y: auto;
+  background: var(--papel);
+  border: 1px solid var(--linha-forte);
+  border-radius: var(--raio);
+  box-shadow: 0 6px 18px rgba(23, 38, 44, 0.12);
+}
+.lista-municipios button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--grafite);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lista-municipios button span { color: var(--apagado); font-size: 12px; }
+.lista-municipios li[aria-selected="true"] button,
+.lista-municipios button:hover { background: var(--mare-claro); color: var(--mare-tinta); }
+.lista-municipios .lista-vazia { padding: 6px 10px; color: var(--apagado); }
+
+/* -- teste de conexao com a SEFAZ ------------------------------------------ */
+.teste-sefaz { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1rem; }
+.teste-sefaz .faixa { flex: 1 1 100%; margin: 0; }

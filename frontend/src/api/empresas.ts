@@ -29,7 +29,17 @@ export interface DadosEmpresaForm {
   cep: string;
 }
 
-export type DadosEdicaoEmpresa = Omit<DadosEmpresaForm, "titular_email">;
+// Emitente da NF-e: só existem na edição (a criação continua com o mínimo da NFS-e).
+export interface DadosNfeEmpresa {
+  uf: string;
+  crt: string;
+  inscricao_estadual: string;
+  nome_fantasia: string;
+  telefone: string;
+  aliquota_credito_sn: string;
+}
+
+export type DadosEdicaoEmpresa = Omit<DadosEmpresaForm, "titular_email"> & DadosNfeEmpresa;
 
 export function criarEmpresa(dados: DadosEmpresaForm, pfx: File): Promise<EmpresaCriada> {
   const formulario = new FormData();
@@ -60,7 +70,11 @@ export function editarEmpresa(
 ): Promise<EmpresaDetalhe> {
   const formulario = new FormData();
   const dadosLimpos = { ...dados, cnpj: dados.cnpj.replace(/\D/g, "") };
-  Object.entries(dadosLimpos).forEach(([chave, valor]) => formulario.append(chave, valor));
+  Object.entries(dadosLimpos).forEach(([chave, valor]) => {
+    // crt é inteiro no backend: vazio não pode ir como "" (seria 422).
+    if (chave === "crt" && !valor) return;
+    formulario.append(chave, valor);
+  });
   if (pfx) {
     formulario.append("pfx", pfx);
   }

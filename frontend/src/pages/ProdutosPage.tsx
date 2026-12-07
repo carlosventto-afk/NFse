@@ -7,11 +7,21 @@ import PainelLateral from "../components/PainelLateral";
 import { formatarMoeda, plural } from "../lib/formato";
 import { COMBUSTIVEIS_ANP, COMBUSTIVEL_OUTRO } from "../lib/combustiveisAnp";
 import { CSOSN_ICMS, CST_ICMS, CST_MONOFASICOS, type CodigoIcms } from "../lib/icms";
+import { CST_PIS_COFINS, ORIGENS } from "../lib/nfe";
+
+// Códigos com ST ou redução de base: a emissão ainda recusa (o XML desses
+// grupos não é montado). Ficam visíveis, mas não dá para escolher.
+const SEM_SUPORTE_NA_EMISSAO = new Set(["10", "15", "20", "30", "53", "70", "201", "202", "203"]);
+// Quem destaca ICMS com alíquota na NF-e.
+const PEDE_ALIQUOTA_ICMS = new Set(["00", "90", "900"]);
+// PIS/COFINS com alíquota: tributável (01/02) e "outras" (49-99, opcional).
+const PEDE_ALIQUOTA_PIS = new Set(["01", "02", "49", "99"]);
 
 const VAZIO: ProdutoForm = {
   codigo_interno: "", descricao: "", ncm: "", cfop_padrao: "", unidade: "",
   cst_icms: "", csosn_icms: "", valor_unitario_padrao: "", eh_substituicao_tributaria: false,
   codigo_anp: null, descricao_anp: null, percentual_biodiesel: null, aliquota_ad_rem_icms: null,
+  origem: 0, gtin: "", aliquota_icms: "", cst_pis: "", aliquota_pis: "", cst_cofins: "", aliquota_cofins: "",
 };
 
 function normalizar(dados: ProdutoForm): ProdutoForm {
@@ -24,6 +34,12 @@ function normalizar(dados: ProdutoForm): ProdutoForm {
     descricao_anp: dados.descricao_anp?.trim() || null,
     percentual_biodiesel: dados.percentual_biodiesel?.toString().trim() || null,
     aliquota_ad_rem_icms: dados.aliquota_ad_rem_icms?.toString().trim() || null,
+    gtin: dados.gtin?.replace(/\D/g, "") || null,
+    aliquota_icms: dados.aliquota_icms?.toString().trim().replace(",", ".") || null,
+    cst_pis: dados.cst_pis?.trim() || null,
+    aliquota_pis: dados.aliquota_pis?.toString().trim().replace(",", ".") || null,
+    cst_cofins: dados.cst_cofins?.trim() || null,
+    aliquota_cofins: dados.aliquota_cofins?.toString().trim().replace(",", ".") || null,
   };
 }
 
@@ -54,7 +70,9 @@ function SelectCodigo({ id, rotulo, valor, opcoes, onChange }: SelectCodigoProps
         <option value="">— não informado —</option>
         {foraDaLista && <option value={atual}>{atual} — valor fora da lista</option>}
         {opcoes.map((o) => (
-          <option key={o.codigo} value={o.codigo}>{o.codigo} — {o.descricao}</option>
+          <option key={o.codigo} value={o.codigo} disabled={SEM_SUPORTE_NA_EMISSAO.has(o.codigo)}>
+            {o.codigo} — {o.descricao}{SEM_SUPORTE_NA_EMISSAO.has(o.codigo) ? " (ainda não emitido pelo sistema)" : ""}
+          </option>
         ))}
       </select>
     </div>
@@ -315,6 +333,14 @@ export default function ProdutosPage() {
               />
               <span className="ajuda">Sem valor aqui, a emissão exige informar o preço item a item.</span>
             </div>
+            <div className="form-linha">
+              <label htmlFor="gtin">Código de barras (GTIN/EAN) <span className="exemplo-campo">opcional</span></label>
+              <input
+                id="gtin" inputMode="numeric" maxLength={14} value={form.gtin ?? ""}
+                onChange={(e) => atualizarCampo("gtin", e.target.value.replace(/\D/g, ""))}
+              />
+              <span className="ajuda">Sem código de barras, a nota sai com “SEM GTIN”.</span>
+            </div>
           </section>
           <section className="grupo-campos">
             <h3>Tributação do ICMS</h3>
@@ -331,6 +357,26 @@ export default function ProdutosPage() {
               que vende combustível usa o CST monofásico (02, 15, 53 ou 61) em vez do CSOSN — é uma
               exceção prevista na legislação.
             </span>
+            <div className="form-linha">
+              <label htmlFor="origem">Origem da mercadoria</label>
+              <select
+                id="origem" value={form.origem}
+                onChange={(e) => atualizarCampo("origem", Number(e.target.value))}
+              >
+                {ORIGENS.map(([codigo, nome]) => <option key={codigo} value={codigo}>{nome}</option>)}
+              </select>
+            </div>
+            {(PEDE_ALIQUOTA_ICMS.has(form.cst_icms ?? "") || PEDE_ALIQUOTA_ICMS.has(form.csosn_icms ?? "")) && (
+              <div className="form-linha">
+                <label htmlFor="aliquota_icms">Alíquota do ICMS na venda dentro do estado (%)</label>
+                <input
+                  id="aliquota_icms" inputMode="decimal" required={form.cst_icms === "00"}
+                  value={form.aliquota_icms ?? ""}
+                  onChange={(e) => atualizarCampo("aliquota_icms", e.target.value)}
+                />
+                <span className="ajuda">Na venda para outro estado vale a alíquota interestadual, calculada pelo sistema.</span>
+              </div>
+            )}
             <label className="linha-checkbox" style={{ marginTop: "0.75rem" }}>
               <input
                 type="checkbox" checked={form.eh_substituicao_tributaria}
@@ -339,6 +385,44 @@ export default function ProdutosPage() {
               Produto sujeito a substituição tributária
             </label>
 
+          </section>
+          <section className="grupo-campos">
+            <h3>PIS e COFINS</h3>
+            <span className="ajuda">
+              No Simples Nacional pode deixar em branco: a nota sai com CST 49, sem valor, porque o imposto
+              é pago no DAS. No Regime Normal é obrigatório — confirme os códigos com o contador.
+            </span>
+            {(["pis", "cofins"] as const).map((tributo) => {
+              const campoCst = `cst_${tributo}` as const;
+              const campoAliquota = `aliquota_${tributo}` as const;
+              const nome = tributo.toUpperCase();
+              return (
+                <div className="linha-campos" key={tributo}>
+                  <div className="form-linha">
+                    <label htmlFor={campoCst}>CST do {nome}</label>
+                    <select
+                      id={campoCst} value={form[campoCst] ?? ""}
+                      onChange={(e) => atualizarCampo(campoCst, e.target.value)}
+                    >
+                      <option value="">— padrão do Simples (49) —</option>
+                      {CST_PIS_COFINS.map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
+                    </select>
+                  </div>
+                  {PEDE_ALIQUOTA_PIS.has(form[campoCst] ?? "") && (
+                    <div className="form-linha" style={{ flex: "0 0 9rem" }}>
+                      <label htmlFor={campoAliquota}>Alíquota (%)</label>
+                      <input
+                        id={campoAliquota} inputMode="decimal"
+                        required={form[campoCst] === "01" || form[campoCst] === "02"}
+                        placeholder={tributo === "pis" ? "ex.: 1,65" : "ex.: 7,60"}
+                        value={form[campoAliquota] ?? ""}
+                        onChange={(e) => atualizarCampo(campoAliquota, e.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </section>
           <section className="grupo-campos">
             <h3>Combustível</h3>

@@ -3,6 +3,7 @@ import { Plus, Search } from "lucide-react";
 import { atualizarCliente, criarCliente, listarClientes } from "../api/clientes";
 import type { Cliente, ClienteForm } from "../api/types";
 import CabecalhoPagina from "../components/CabecalhoPagina";
+import CampoMunicipio from "../components/CampoMunicipio";
 import PainelLateral from "../components/PainelLateral";
 import { formatarDocumento, plural } from "../lib/formato";
 
@@ -233,15 +234,21 @@ export default function ClientesPage() {
           </section>
           <section className="grupo-campos">
             <h3>Endereço</h3>
-            <span className="ajuda">Opcional na NFS-e; obrigatório para o destinatário de NF-e.</span>
+            <span className="ajuda">
+              Opcional na NFS-e. Na NF-e é obrigatório: logradouro, número, bairro e município.
+            </span>
             <div className="grade-campos">
               {campo("logradouro", "Logradouro", {}, true)}
               {campo("numero", "Número")}
               {campo("complemento", "Complemento")}
               {campo("bairro", "Bairro")}
-              {campo("cep", "CEP", { inputMode: "numeric" })}
-              {campo("municipio_ibge", "Código IBGE do município", { inputMode: "numeric" })}
-              {campo("uf", "UF", { maxLength: 2 })}
+              {campo("cep", "CEP", { inputMode: "numeric", maxLength: 8 })}
+              <CampoMunicipio
+                id="municipio_ibge" rotulo="Município" codigo={form.municipio_ibge ?? ""}
+                aoEscolher={(m) => setForm((atual) => ({
+                  ...atual, municipio_ibge: m?.codigo ?? "", uf: m?.uf ?? "",
+                }))}
+              />
             </div>
           </section>
         </PainelLateral>

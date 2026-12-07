@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Plus } from "lucide-react";
+import { CheckCircle2, Plus, TriangleAlert } from "lucide-react";
 import CabecalhoPagina from "../components/CabecalhoPagina";
 import { formatarMoeda } from "../lib/formato";
 import { Link } from "react-router-dom";
@@ -9,6 +9,7 @@ import type { DadosItemNfe } from "../api/emissoesNfe";
 import { listarProdutos } from "../api/produtos";
 import type { Cliente, Produto } from "../api/types";
 import ComboBox from "../components/ComboBox";
+import { FRETE, PAGAMENTO, PRESENCA } from "../lib/nfe";
 
 type LinhaItem = DadosItemNfe & { chave: string };
 
@@ -34,6 +35,11 @@ export default function EmissaoNfePage() {
 
   const [clienteId, setClienteId] = useState<string | null>(null);
   const [itens, setItens] = useState<LinhaItem[]>([linhaVazia()]);
+  const [naturezaOperacao, setNaturezaOperacao] = useState("VENDA DE MERCADORIA");
+  const [presenca, setPresenca] = useState(1);
+  const [frete, setFrete] = useState(9);
+  const [pagamento, setPagamento] = useState("17");
+  const [informacoes, setInformacoes] = useState("");
 
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -55,6 +61,14 @@ export default function EmissaoNfePage() {
   // destinatario sem inscricao estadual (nao contribuinte) e quando o DIFAL
   // mais tipicamente se aplica.
   const mostrarAliquotaDifal = Boolean(clienteSelecionado && !clienteSelecionado.inscricao_estadual);
+  // A NF-e exige o endereço completo do destinatário; avisar antes de emitir
+  // poupa uma nota recusada.
+  const faltasEndereco = clienteSelecionado
+    ? ([
+        ["logradouro", clienteSelecionado.logradouro], ["número", clienteSelecionado.numero],
+        ["bairro", clienteSelecionado.bairro], ["município", clienteSelecionado.municipio_ibge],
+      ] as const).filter(([, valor]) => !valor?.trim()).map(([rotulo]) => rotulo)
+    : [];
 
   function atualizarItem(chave: string, campo: keyof DadosItemNfe, valor: string | null) {
     setItens((atual) => atual.map((item) => (item.chave === chave ? { ...item, [campo]: valor } : item)));
@@ -101,10 +115,16 @@ export default function EmissaoNfePage() {
       const emissao = await criarEmissaoNfe({
         cliente_id: clienteId,
         itens: itens.map(({ chave: _chave, ...resto }) => resto),
+        natureza_operacao: naturezaOperacao,
+        indicador_presenca: presenca,
+        modalidade_frete: frete,
+        forma_pagamento: pagamento,
+        informacoes_complementares: informacoes,
       });
       setSucesso(`NF-e ${emissao.serie}/${emissao.numero} criada e enviada para emissão.`);
       setClienteId(null);
       setItens([linhaVazia()]);
+      setInformacoes("");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível criar a emissão");
     } finally {
@@ -155,6 +175,16 @@ export default function EmissaoNfePage() {
             <button type="button" className="secundario" onClick={() => setClienteId(null)}>
               Trocar
             </button>
+          </div>
+        )}
+        {faltasEndereco.length > 0 && (
+          <div className="faixa faixa-atencao" role="status">
+            <TriangleAlert size={18} aria-hidden="true" />
+            <div>
+              <strong>Endereço do cliente incompleto</strong>
+              <p>Falta {faltasEndereco.join(", ")}. A SEFAZ recusa NF-e sem o endereço completo do destinatário.</p>
+            </div>
+            <Link to="/clientes" className="acao-texto botao-link faixa-acao">Completar cadastro</Link>
           </div>
         )}
         {!carregando && clientes.length === 0 && (
@@ -240,6 +270,46 @@ export default function EmissaoNfePage() {
             );
           })
         )}
+      </section>
+
+      <section className="secao-emissao">
+        <h2>Venda</h2>
+        <div className="grade-campos">
+          <div className="form-linha campo-largo">
+            <label htmlFor="natureza">Natureza da operação</label>
+            <input
+              id="natureza" maxLength={60} value={naturezaOperacao}
+              onChange={(e) => setNaturezaOperacao(e.target.value)}
+            />
+            <span className="ajuda">Como a venda aparece na nota. O padrão serve para a maioria das vendas.</span>
+          </div>
+          <div className="form-linha">
+            <label htmlFor="presenca">Como foi a venda</label>
+            <select id="presenca" value={presenca} onChange={(e) => setPresenca(Number(e.target.value))}>
+              {PRESENCA.map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
+            </select>
+          </div>
+          <div className="form-linha">
+            <label htmlFor="pagamento">Forma de pagamento</label>
+            <select id="pagamento" value={pagamento} onChange={(e) => setPagamento(e.target.value)}>
+              {PAGAMENTO.map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
+            </select>
+          </div>
+          <div className="form-linha">
+            <label htmlFor="frete">Frete</label>
+            <select id="frete" value={frete} onChange={(e) => setFrete(Number(e.target.value))}>
+              {FRETE.map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
+            </select>
+          </div>
+          <div className="form-linha campo-largo">
+            <label htmlFor="informacoes">Informações complementares <span className="exemplo-campo">opcional</span></label>
+            <textarea
+              id="informacoes" maxLength={5000} rows={3} value={informacoes}
+              onChange={(e) => setInformacoes(e.target.value)}
+              placeholder="Ex.: número do pedido, condições de entrega"
+            />
+          </div>
+        </div>
       </section>
 
       <div className="barra-salvar">

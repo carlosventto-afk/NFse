@@ -1,19 +1,31 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { CircleCheck, PlugZap, TriangleAlert } from "lucide-react";
 import {
   definirNumeracao, definirNumeracaoNfe, editarEmpresa, obterMinhaEmpresa, obterNumeracao,
   obterNumeracaoNfe, type DadosEdicaoEmpresa,
 } from "../api/empresas";
+import { testarConexaoSefaz } from "../api/emissoesNfe";
+import type { StatusSefaz } from "../api/types";
 import { CLASS_TRIB_IBS_CBS, CST_IBS_CBS, IND_OP_IBS_CBS } from "../lib/reformaTributaria";
+import { REGIMES_CRT } from "../lib/nfe";
 import CabecalhoPagina from "../components/CabecalhoPagina";
+import CampoMunicipio from "../components/CampoMunicipio";
 
 const SECOES: Array<[string, string]> = [
   ["identificacao", "Identificação"],
+  ["endereco", "Endereço"],
   ["tributacao", "Tributação"],
   ["reforma", "Reforma tributária"],
-  ["numeracao", "Numeração"],
+  ["numeracao", "NFS-e"],
+  ["nfe", "NF-e"],
   ["provedor", "Provedor"],
   ["certificado", "Certificado"],
 ];
+
+const NOME_AUTORIZADOR: Record<string, string> = {
+  SVRS: "SEFAZ Virtual do RS (SVRS)",
+  SVAN: "SEFAZ Virtual do Ambiente Nacional (SVAN)",
+};
 
 const VAZIO: DadosEdicaoEmpresa = {
   cnpj: "", inscricao_municipal: "", municipio_ibge: "", local_prestacao_ibge: "",
@@ -22,6 +34,7 @@ const VAZIO: DadosEdicaoEmpresa = {
   descricao_servico_padrao: "", ambiente: "homologacao",
   senha_certificado: "",
   provedor_emissao: "direto", razao_social: "", logradouro: "", numero: "", complemento: "", bairro: "", cep: "",
+  uf: "", crt: "", inscricao_estadual: "", nome_fantasia: "", telefone: "", aliquota_credito_sn: "",
 };
 
 export default function EditarEmpresaPage() {
@@ -39,6 +52,9 @@ export default function EditarEmpresaPage() {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [sucesso, setSucesso] = useState<string | null>(null);
+  const [statusSefaz, setStatusSefaz] = useState<StatusSefaz | null>(null);
+  const [erroSefaz, setErroSefaz] = useState<string | null>(null);
+  const [testando, setTestando] = useState(false);
 
   useEffect(() => {
     Promise.all([obterMinhaEmpresa(), obterNumeracao(), obterNumeracaoNfe()])
@@ -68,6 +84,12 @@ export default function EditarEmpresaPage() {
           complemento: empresa.complemento ?? "",
           bairro: empresa.bairro ?? "",
           cep: empresa.cep ?? "",
+          uf: empresa.uf ?? "",
+          crt: empresa.crt != null ? String(empresa.crt) : "",
+          inscricao_estadual: empresa.inscricao_estadual ?? "",
+          nome_fantasia: empresa.nome_fantasia ?? "",
+          telefone: empresa.telefone ?? "",
+          aliquota_credito_sn: empresa.aliquota_credito_sn ?? "",
         });
         setCertificadoValidoAte(empresa.certificado_valido_ate);
         setSpedyEmpresaId(empresa.spedy_empresa_id);
@@ -92,6 +114,20 @@ export default function EditarEmpresaPage() {
   }
 
   const classificacoesDoCst = CLASS_TRIB_IBS_CBS.filter((c) => c.cst === dados.ibs_cbs_cst);
+  const simplesNacional = dados.crt === "1" || dados.crt === "2";
+
+  async function testarSefaz() {
+    setTestando(true);
+    setStatusSefaz(null);
+    setErroSefaz(null);
+    try {
+      setStatusSefaz(await testarConexaoSefaz());
+    } catch (e) {
+      setErroSefaz(e instanceof Error ? e.message : "Não foi possível testar a conexão");
+    } finally {
+      setTestando(false);
+    }
+  }
 
   async function enviar(evento: FormEvent) {
     evento.preventDefault();
@@ -172,11 +208,12 @@ export default function EditarEmpresaPage() {
               <input id="im" placeholder="Deixe em branco se o município não exigir" value={dados.inscricao_municipal}
                 onChange={(e) => atualizar("inscricao_municipal", e.target.value)} />
             </div>
-            <div className="form-linha">
-              <label htmlFor="municipio">Código IBGE do município</label>
-              <input id="municipio" required value={dados.municipio_ibge}
-                onChange={(e) => atualizar("municipio_ibge", e.target.value)} />
-            </div>
+            <CampoMunicipio
+              id="municipio" rotulo="Município" obrigatorio codigo={dados.municipio_ibge}
+              aoEscolher={(m) => setDados((atual) => ({
+                ...atual, municipio_ibge: m?.codigo ?? "", uf: m?.uf ?? atual.uf,
+              }))}
+            />
             <div className="form-linha">
               <label htmlFor="local_prestacao">Código IBGE do local da prestação</label>
               <input id="local_prestacao" placeholder="Deixe em branco se for o mesmo município acima"
@@ -187,6 +224,53 @@ export default function EditarEmpresaPage() {
               <label htmlFor="descricao">Descrição padrão do serviço</label>
               <input id="descricao" required value={dados.descricao_servico_padrao}
                 onChange={(e) => atualizar("descricao_servico_padrao", e.target.value)} />
+            </div>
+          </div>
+        </section>
+
+        <section id="endereco" className="secao-config">
+          <h2>Razão social e endereço</h2>
+          <p className="ajuda">Saem como emitente na NF-e e são enviados à Spedy quando ela é o provedor.</p>
+          <div className="grade-campos">
+            <div className="form-linha campo-largo">
+              <label htmlFor="razao_social">Razão social</label>
+              <input id="razao_social" required={dados.provedor_emissao === "spedy"} value={dados.razao_social}
+                onChange={(e) => atualizar("razao_social", e.target.value)} />
+            </div>
+            <div className="form-linha">
+              <label htmlFor="nome_fantasia">Nome fantasia <span className="exemplo-campo">opcional</span></label>
+              <input id="nome_fantasia" maxLength={60} value={dados.nome_fantasia}
+                onChange={(e) => atualizar("nome_fantasia", e.target.value)} />
+            </div>
+            <div className="form-linha">
+              <label htmlFor="telefone">Telefone <span className="exemplo-campo">com DDD</span></label>
+              <input id="telefone" inputMode="tel" value={dados.telefone}
+                onChange={(e) => atualizar("telefone", e.target.value)} />
+            </div>
+            <div className="form-linha campo-largo">
+              <label htmlFor="logradouro">Logradouro</label>
+              <input id="logradouro" value={dados.logradouro}
+                onChange={(e) => atualizar("logradouro", e.target.value)} />
+            </div>
+            <div className="form-linha">
+              <label htmlFor="numero_end">Número</label>
+              <input id="numero_end" value={dados.numero}
+                onChange={(e) => atualizar("numero", e.target.value)} />
+            </div>
+            <div className="form-linha">
+              <label htmlFor="complemento">Complemento</label>
+              <input id="complemento" value={dados.complemento}
+                onChange={(e) => atualizar("complemento", e.target.value)} />
+            </div>
+            <div className="form-linha">
+              <label htmlFor="bairro">Bairro</label>
+              <input id="bairro" value={dados.bairro}
+                onChange={(e) => atualizar("bairro", e.target.value)} />
+            </div>
+            <div className="form-linha">
+              <label htmlFor="cep">CEP</label>
+              <input id="cep" inputMode="numeric" maxLength={8} value={dados.cep}
+                onChange={(e) => atualizar("cep", e.target.value.replace(/\D/g, ""))} />
             </div>
           </div>
         </section>
@@ -294,8 +378,8 @@ export default function EditarEmpresaPage() {
         </details>
 
         <section id="numeracao" className="secao-config">
-          <h2>Emissão e numeração</h2>
-          <p className="ajuda">Ambiente de testes ou real, e a série/número da próxima nota.</p>
+          <h2>Ambiente e numeração da NFS-e</h2>
+          <p className="ajuda">Ambiente de testes ou real (vale para NFS-e e NF-e), e a série/número da próxima NFS-e.</p>
           <div className="grade-campos">
             <div className="form-linha">
               <label htmlFor="ambiente">Ambiente</label>
@@ -317,6 +401,43 @@ export default function EditarEmpresaPage() {
             </div>
           </div>
 
+        </section>
+
+        <section id="nfe" className="secao-config">
+          <h2>NF-e (venda de mercadorias)</h2>
+          <p className="ajuda">
+            Dados do emitente que a SEFAZ confere em toda nota. A inscrição estadual é obrigatória para emitir.
+          </p>
+          <div className="grade-campos">
+            <div className="form-linha">
+              <label htmlFor="inscricao_estadual">Inscrição estadual</label>
+              <input id="inscricao_estadual" value={dados.inscricao_estadual}
+                onChange={(e) => atualizar("inscricao_estadual", e.target.value)} />
+            </div>
+            <div className="form-linha">
+              <label htmlFor="crt">Regime tributário na NF-e</label>
+              <select id="crt" value={dados.crt} onChange={(e) => atualizar("crt", e.target.value)}>
+                <option value="">Escolha o regime</option>
+                {REGIMES_CRT.map(([codigo, nome]) => <option key={codigo} value={codigo}>{nome}</option>)}
+              </select>
+            </div>
+            <div className="form-linha">
+              <label htmlFor="uf_emitente">Estado</label>
+              <input id="uf_emitente" readOnly value={dados.uf || "Escolha o município na Identificação"} />
+              <span className="ajuda">Vem do município da empresa.</span>
+            </div>
+            {simplesNacional && (
+              <div className="form-linha">
+                <label htmlFor="aliquota_credito_sn">
+                  Alíquota de crédito do Simples (%) <span className="exemplo-campo">ex.: 2,56</span>
+                </label>
+                <input id="aliquota_credito_sn" inputMode="decimal" value={dados.aliquota_credito_sn}
+                  onChange={(e) => atualizar("aliquota_credito_sn", e.target.value)} />
+                <span className="ajuda">Só para produtos com CSOSN 101. O contador informa pela faixa de faturamento.</span>
+              </div>
+            )}
+          </div>
+
           <div className="subsecao-config">
             <h3>Numeração da NF-e</h3>
             <p className="ajuda">Sequência própria — não compartilha série nem número com a NFS-e acima.</p>
@@ -335,6 +456,42 @@ export default function EditarEmpresaPage() {
                   value={proximoNumeroNfe} onChange={(e) => setProximoNumeroNfe(e.target.value)}
                 />
               </div>
+            </div>
+          </div>
+
+          <div className="subsecao-config">
+            <h3>Conexão com a SEFAZ</h3>
+            <p className="ajuda">
+              Consulta se o serviço de NF-e está no ar, usando o certificado e o ambiente já salvos. Não emite nada.
+              Salve antes se mudou o certificado ou o ambiente.
+            </p>
+            <div className="teste-sefaz">
+              <button type="button" className="secundario" onClick={testarSefaz} disabled={testando}>
+                <PlugZap size={16} aria-hidden="true" />{testando ? "Consultando a SEFAZ…" : "Testar conexão"}
+              </button>
+              {statusSefaz && (
+                <div className={`faixa ${statusSefaz.em_operacao ? "faixa-ok" : "faixa-erro"}`} role="status">
+                  {statusSefaz.em_operacao
+                    ? <CircleCheck size={18} aria-hidden="true" />
+                    : <TriangleAlert size={18} aria-hidden="true" />}
+                  <div>
+                    <strong>
+                      {statusSefaz.em_operacao ? "Conectado. A SEFAZ está recebendo notas." : "A SEFAZ não confirmou a conexão"}
+                    </strong>
+                    <p>
+                      {NOME_AUTORIZADOR[statusSefaz.autorizador] ?? `SEFAZ ${statusSefaz.autorizador}`},{" "}
+                      {statusSefaz.ambiente === "producao" ? "produção" : "homologação"}:{" "}
+                      {statusSefaz.codigo ? `${statusSefaz.codigo} — ` : ""}{statusSefaz.mensagem}
+                    </p>
+                  </div>
+                </div>
+              )}
+              {erroSefaz && (
+                <div className="faixa faixa-erro" role="alert">
+                  <TriangleAlert size={18} aria-hidden="true" />
+                  <div><strong>Não foi possível testar</strong><p>{erroSefaz}</p></div>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -363,36 +520,7 @@ export default function EditarEmpresaPage() {
                 {" "}Trocar certificado ou ambiente depois de provisionada exige reconfigurar o provedor manualmente.
               </p>
               <div className="grade-campos">
-                <div className="form-linha campo-largo">
-                  <label htmlFor="razao_social">Razão social</label>
-                  <input id="razao_social" required value={dados.razao_social}
-                    onChange={(e) => atualizar("razao_social", e.target.value)} />
-                </div>
-                <div className="form-linha">
-                  <label htmlFor="logradouro">Logradouro</label>
-                  <input id="logradouro" value={dados.logradouro}
-                    onChange={(e) => atualizar("logradouro", e.target.value)} />
-                </div>
-                <div className="form-linha">
-                  <label htmlFor="numero_end">Número</label>
-                  <input id="numero_end" value={dados.numero}
-                    onChange={(e) => atualizar("numero", e.target.value)} />
-                </div>
-                <div className="form-linha">
-                  <label htmlFor="complemento">Complemento</label>
-                  <input id="complemento" value={dados.complemento}
-                    onChange={(e) => atualizar("complemento", e.target.value)} />
-                </div>
-                <div className="form-linha">
-                  <label htmlFor="bairro">Bairro</label>
-                  <input id="bairro" value={dados.bairro}
-                    onChange={(e) => atualizar("bairro", e.target.value)} />
-                </div>
-                <div className="form-linha">
-                  <label htmlFor="cep">CEP</label>
-                  <input id="cep" maxLength={8} value={dados.cep}
-                    onChange={(e) => atualizar("cep", e.target.value)} />
-                </div>
+                <p className="ajuda campo-largo">Razão social e endereço enviados à Spedy vêm da seção Endereço.</p>
                 {spedyEmpresaId && (
                   <label className="linha-checkbox" htmlFor="forcar_reprovisionamento">
                     <input

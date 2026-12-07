@@ -77,6 +77,14 @@ export interface Produto {
   descricao_anp: string | null;
   percentual_biodiesel: string | null;
   aliquota_ad_rem_icms: string | null;
+  // Tributação do item na NF-e.
+  origem: number;
+  gtin: string | null;
+  aliquota_icms: string | null;
+  cst_pis: string | null;
+  aliquota_pis: string | null;
+  cst_cofins: string | null;
+  aliquota_cofins: string | null;
   ativo: boolean;
 }
 
@@ -105,7 +113,30 @@ export interface EmissaoNfe {
   proxima_tentativa_em: string | null;
   justificativa_cancelamento: string | null;
   criado_em: string;
+  ambiente: string | null;
+  natureza_operacao: string;
+  indicador_presenca: number;
+  modalidade_frete: number;
+  forma_pagamento: string;
+  informacoes_complementares: string | null;
+  autorizada_em: string | null;
+  protocolo_cancelamento: string | null;
+  cancelada_em: string | null;
   itens: ItemEmissaoNfe[];
+}
+
+export interface Municipio {
+  codigo: string;
+  nome: string;
+  uf: string;
+}
+
+export interface StatusSefaz {
+  em_operacao: boolean;
+  ambiente: string;
+  autorizador: string;
+  codigo: string | null;
+  mensagem: string;
 }
 
 export interface ExclusaoLoteResultado {
@@ -216,4 +247,10 @@ export interface EmpresaDetalhe {
   cep: string | null;
   provedor_emissao: string;
   spedy_empresa_id: string | null;
+  uf: string | null;
+  crt: number | null;
+  inscricao_estadual: string | null;
+  nome_fantasia: string | null;
+  telefone: string | null;
+  aliquota_credito_sn: string | null;
 }

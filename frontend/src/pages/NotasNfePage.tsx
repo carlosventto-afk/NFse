@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { PackagePlus, RefreshCw } from "lucide-react";
-import { cancelarEmissaoNfe, listarEmissoesNfe, urlPdfNfe, urlXmlNfe } from "../api/emissoesNfe";
+import { cancelarEmissaoNfe, listarEmissoesNfe, urlPdfNfe, urlXmlCancelamentoNfe, urlXmlNfe } from "../api/emissoesNfe";
 import { listarClientes } from "../api/clientes";
 import { obterToken } from "../api/client";
 import type { Cliente, EmissaoNfe } from "../api/types";
@@ -59,6 +59,7 @@ export default function NotasNfePage() {
   const [erro, setErro] = useState<string | null>(null);
   const [aba, setAba] = useState("");
   const [cancelandoId, setCancelandoId] = useState<string | null>(null);
+  const notaCancelando = emissoes.find((e) => e.id === cancelandoId) ?? null;
   const [justificativa, setJustificativa] = useState("");
 
   async function carregar() {
@@ -198,6 +199,25 @@ export default function NotasNfePage() {
                             XML
                           </button>
                         )}
+                        {emissao.status === "erro_cancelamento" && (
+                          <button className="secundario" onClick={() => {
+                            setJustificativa(emissao.justificativa_cancelamento ?? "");
+                            setCancelandoId(emissao.id);
+                          }}>
+                            Cancelar de novo
+                          </button>
+                        )}
+                        {emissao.status === "cancelada" && (
+                          <MenuAcoes
+                            itens={[
+                              { rotulo: "Baixar XML da nota", onClick: () => baixar(urlXmlNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.xml`) },
+                              {
+                                rotulo: "Baixar comprovante do cancelamento",
+                                onClick: () => baixar(urlXmlCancelamentoNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}_cancelamento.xml`),
+                              },
+                            ]}
+                          />
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -215,7 +235,11 @@ export default function NotasNfePage() {
       {cancelandoId && (
         <Modal titulo="Cancelar NF-e" aoFechar={() => { setCancelandoId(null); setJustificativa(""); }}>
           <p className="ajuda" style={{ marginTop: 0 }}>
-            Registra o pedido de cancelamento. O envio do evento à SEFAZ ainda depende de aprovação dentro do prazo legal.
+            O pedido vai para a SEFAZ em seguida e a situação muda para “Cancelada” quando ela homologar.
+            A SEFAZ aceita o cancelamento em até 24 horas após a autorização
+            {notaCancelando?.autorizada_em
+              ? ` (esta nota foi autorizada em ${dataHora(notaCancelando.autorizada_em)}).`
+              : "."}
           </p>
           <div className="form-linha">
             <label htmlFor="justificativa">Justificativa <span className="exemplo-campo">de 15 a 255 caracteres</span></label>

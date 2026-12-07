@@ -1,5 +1,5 @@
 import { apiFetch, apiFetchJson } from "./client";
-import type { EmissaoNfe } from "./types";
+import type { EmissaoNfe, StatusSefaz } from "./types";
 
 export interface DadosItemNfe {
   produto_id: string;
@@ -12,6 +12,11 @@ export interface DadosItemNfe {
 export interface DadosEmissaoNfe {
   cliente_id: string;
   itens: DadosItemNfe[];
+  natureza_operacao: string;
+  indicador_presenca: number;
+  modalidade_frete: number;
+  forma_pagamento: string;
+  informacoes_complementares: string;
 }
 
 function numeroOuNulo(valor: string | null): number | null {
@@ -33,7 +38,20 @@ export function criarEmissaoNfe(dados: DadosEmissaoNfe): Promise<EmissaoNfe> {
       cfop_override: item.cfop_override?.trim() || null,
       aliquota_interna_destino: numeroOuNulo(item.aliquota_interna_destino),
     })),
+    natureza_operacao: dados.natureza_operacao,
+    indicador_presenca: dados.indicador_presenca,
+    modalidade_frete: dados.modalidade_frete,
+    forma_pagamento: dados.forma_pagamento,
+    informacoes_complementares: dados.informacoes_complementares.trim() || null,
   });
+}
+
+export function testarConexaoSefaz(): Promise<StatusSefaz> {
+  return apiFetch<StatusSefaz>("/api/emissoes-nfe/sefaz/status");
+}
+
+export function urlXmlCancelamentoNfe(id: string): string {
+  return `/api/emissoes-nfe/${id}/xml-cancelamento`;
 }
 
 export function cancelarEmissaoNfe(id: string, justificativa: string): Promise<EmissaoNfe> {
