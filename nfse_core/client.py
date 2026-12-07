@@ -68,10 +68,8 @@ MUNICIPIO_DPS_URLS: dict[str, dict[str, str]] = {
         # (tipoAmbiente/dataHoraProcessamento/erros) da SEFIN Nacional, com
         # tipoAmbiente="1" (producao). Sem essa entrada, uma empresa de
         # Belem em ambiente=producao caia no host nacional generico e era
-        # rejeitada com E0039 (mesmo bug ja visto em homologacao). NUNCA
-        # confirmado com uma DPS real assinada (exigiria emitir de verdade)
-        # — se a SEFIN/fornecedor DSF contradisser isso, prevalece o
-        # contato direto.
+        # rejeitada com E0039 (mesmo bug ja visto em homologacao).
+        # Confirmado com emissao real autorizada em producao (12/2026).
         "producao": "https://nfseapi.belem.pa.gov.br/notafiscal-ws/nfse",
     },
 }
