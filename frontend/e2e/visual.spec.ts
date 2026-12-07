@@ -34,6 +34,20 @@ async function mockarApi(page: Page) {
     if (caminho === "/api/clientes") return json(route, fx.CLIENTES);
     if (caminho === "/api/modelos-descricao") return json(route, fx.MODELOS);
     if (caminho === "/api/produtos") return json(route, fx.PRODUTOS);
+    if (caminho === "/api/municipios") {
+      const codigo = url.searchParams.get("codigo");
+      const lista = [
+        { codigo: "1501402", nome: "Belém", uf: "PA" },
+        { codigo: "1500800", nome: "Ananindeua", uf: "PA" },
+        { codigo: "2501906", nome: "Belém", uf: "PB" },
+      ];
+      return json(route, codigo ? lista.filter((m) => m.codigo === codigo) : lista);
+    }
+    if (caminho === "/api/emissoes-nfe/sefaz/status") {
+      return json(route, {
+        em_operacao: true, ambiente: "homologacao", autorizador: "SVRS", codigo: "107", mensagem: "Servico em Operacao",
+      });
+    }
     return json(route, { detail: `sem mock para ${metodo} ${caminho}` }, 404);
   });
 }
@@ -88,6 +102,7 @@ test("tela importar com previa", async ({ page }) => {
 for (const [nome, rota, botao] of [
   ["clientes-novo", "/clientes", /novo cliente/i],
   ["produtos-editar", "/produtos", /oleo diesel/i],
+  ["produtos-editar-sabao", "/produtos", /sabao liquido/i],
 ] as const) {
   test(`tela ${nome}`, async ({ page }) => {
     await logado(page);
@@ -113,4 +128,31 @@ test.describe("mobile", () => {
       await capturar(page, `mobile-${nome}`);
     });
   }
+});
+
+test("tela configuracoes nfe com teste da sefaz", async ({ page }) => {
+  await logado(page);
+  await page.goto("/editar-empresa#nfe");
+  await page.getByRole("button", { name: /testar conexão/i }).click();
+  await page.getByText(/conectado/i).waitFor();
+  await page.locator("#nfe").screenshot({ path: `${PASTA}/configuracoes-nfe.png` });
+});
+
+test("tela emitir nfe com cliente sem endereco", async ({ page }) => {
+  await logado(page);
+  await page.goto("/emitir-nfe");
+  await page.locator("#cliente").fill("Clinica");
+  await page.getByRole("option", { name: /clinica exemplo/i }).click();
+  await capturar(page, "emitir-nfe-cliente");
+});
+
+test("campo de municipio do cliente", async ({ page }) => {
+  await logado(page);
+  await page.goto("/clientes");
+  await page.getByRole("button", { name: /hotel exemplo/i }).first().click();
+  const campo = page.locator("#municipio_ibge");
+  await campo.waitFor();
+  await campo.fill("bel");
+  await page.getByRole("option").first().waitFor();
+  await capturar(page, "clientes-municipio");
 });

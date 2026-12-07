@@ -51,6 +51,12 @@ export const EMPRESA_DETALHE = {
   cep: "66035000",
   provedor_emissao: "spedy",
   spedy_empresa_id: "spd_123",
+  uf: "PA",
+  crt: 1,
+  inscricao_estadual: "151234567",
+  nome_fantasia: "Lavanderia Exemplo",
+  telefone: "9132220000",
+  aliquota_credito_sn: "2.56",
 };
 
 const PRODUTOS_STONE = [
@@ -134,7 +140,10 @@ export const DASHBOARD = {
 
 export const CLIENTES = [
   { nome: "Cliente nao identificado (importacao CSV)", cpf_cnpj: null, email: null, uf: null },
-  { nome: "Hotel Exemplo Belem Ltda", cpf_cnpj: "11222333000144", email: "financeiro@hotelexemplo.com.br", uf: "PA" },
+  {
+    nome: "Hotel Exemplo Belem Ltda", cpf_cnpj: "11222333000144", email: "financeiro@hotelexemplo.com.br", uf: "PA",
+    logradouro: "Avenida Visconde de Souza Franco", numero: "1500", bairro: "Umarizal",
+  },
   { nome: "Clinica Exemplo de Saude", cpf_cnpj: "55666777000188", email: "contato@clinicaexemplo.com.br", uf: "PA" },
   { nome: "Maria Exemplo da Silva", cpf_cnpj: "12345678909", email: "maria@exemplo.com", uf: "PA" },
   { nome: "Restaurante Exemplo", cpf_cnpj: "99888777000166", email: null, uf: "PA" },
@@ -177,6 +186,13 @@ export const PRODUTOS = [
   descricao_anp: codigo === "GAS-S10" ? "OLEO DIESEL B S10 - COMUM" : null,
   percentual_biodiesel: codigo === "GAS-S10" ? "14.0000" : null,
   aliquota_ad_rem_icms: codigo === "GAS-S10" ? "1.1700" : null,
+  origem: 0,
+  gtin: codigo === "SAB-01" ? "7891234567895" : null,
+  aliquota_icms: null,
+  cst_pis: null,
+  aliquota_pis: null,
+  cst_cofins: null,
+  aliquota_cofins: null,
   ativo: true,
 }));
 
@@ -185,19 +201,34 @@ export const EMISSOES_NFE = [
   ["autorizada", 86, "c2"],
   ["rejeitada", 85, "c4"],
   ["pendente", 88, "c1"],
+  ["cancelada", 84, "c2"],
+  ["erro_cancelamento", 83, "c3"],
 ].map(([status, numero, cliente], i) => ({
   id: `n${i}`,
   cliente_id: cliente,
   status,
   serie: "1",
   numero,
-  chave_acesso: status === "autorizada" ? "15261112345678000199550010000000871000000871" : null,
-  protocolo_autorizacao: status === "autorizada" ? "115260000123456" : null,
-  erros: status === "rejeitada" ? "Rejeicao 778: Informado NCM inexistente" : null,
+  chave_acesso: ["autorizada", "cancelada", "erro_cancelamento"].includes(status as string)
+    ? "15261112345678000199550010000000871000000871" : null,
+  protocolo_autorizacao: ["autorizada", "cancelada", "erro_cancelamento"].includes(status as string)
+    ? "115260000123456" : null,
+  erros: status === "rejeitada"
+    ? "Rejeicao 778: Informado NCM inexistente"
+    : status === "erro_cancelamento" ? "Rejeicao 501: Prazo de cancelamento superior ao previsto na Legislacao" : null,
   tentativas_reemissao: 0,
   proxima_tentativa_em: null,
-  justificativa_cancelamento: null,
+  justificativa_cancelamento: status === "erro_cancelamento" ? "Cliente desistiu da compra" : null,
   criado_em: `2026-11-${20 + i}T14:3${i}:00Z`,
+  ambiente: "homologacao",
+  natureza_operacao: "VENDA DE MERCADORIA",
+  indicador_presenca: 1,
+  modalidade_frete: 9,
+  forma_pagamento: "17",
+  informacoes_complementares: null,
+  autorizada_em: status === "pendente" ? null : `2026-11-${20 + i}T14:3${i}:30Z`,
+  protocolo_cancelamento: status === "cancelada" ? "115260000123999" : null,
+  cancelada_em: status === "cancelada" ? "2026-11-24T15:00:00Z" : null,
   itens: [
     {
       id: `i${i}`,
