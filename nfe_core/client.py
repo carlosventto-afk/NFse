@@ -1,43 +1,55 @@
-"""Cliente SOAP da SEFAZ para autorização e consulta de NF-e (modelo 55).
+"""Cliente SOAP da SEFAZ para a NF-e 4.00 (modelo 55).
 
-Cada UF opera (ou delega a um ambiente compartilhado, como o SVRS) seu
-próprio webservice `NFeAutorizacao4` (autorização de lote) e
-`NFeConsultaProtocolo4` (consulta por chave de acesso), descritos por um
-WSDL próprio. Este módulo usa `zeep` como cliente SOAP.
+Fala SOAP 1.2 montado à mão sobre `httpx`, com mTLS pelo certificado A1 do
+emitente -- os servidores da SEFAZ recusam (HTTP 403) conexão sem certificado
+de cliente. Os endereços vêm de `nfe_core.webservices` (relação oficial do
+Portal Nacional da NF-e).
 
-  PLACEHOLDER -- LEIA ANTES DE QUALQUER HOMOLOGACAO/PRODUCAO REAL
-  ================================================================
-  As URLs em `UF_ENDPOINTS` seguem um padrão PLACEHOLDER
-  (`https://nfe.sefaz.<uf>.gov.br/ws/...`), inventado apenas para ter uma
-  entrada por UF e permitir este módulo ser testado (mock de `zeep.Client`,
-  sem rede real). NENHUMA dessas URLs foi confirmada contra o Manual de
-  Integração do Contribuinte de cada UF ou contra a tabela de webservices
-  compartilhados (SVRS/SVAN) -- várias UFs não rodam seu próprio ambiente e
-  delegam para um desses ambientes compartilhados, o que este módulo ainda
-  não reflete. Confirmar/corrigir todas as 27 entradas é tarefa do spike de
-  homologação da Fase 1 do plano, não deste módulo.
+Por que não `zeep`: ele baixaria o WSDL a cada operação (mais uma conexão mTLS
+sujeita a falha) e o corpo `nfeDadosMsg` é um `any` XML que ele não tipa. Aqui
+o envelope e a leitura da resposta são explícitos e testáveis com
+`httpx.MockTransport`.
 
-  Da mesma forma, os nomes de operação SOAP usados aqui (`nfeAutorizacaoLote`,
-  `nfeConsultaNF`) e os nomes dos campos lidos da resposta
-  (`protNFe.infProt.cStat/xMotivo/nProt`, com fallback pro `cStat`/`xMotivo`
-  do topo) seguem o leiaute publicamente
-  documentado da NF-e 4.00, mas -- assim como os nomes de tag não
-  confirmados em `nfe_core/nfe.py` -- precisam ser reconfirmados contra o
-  WSDL real de homologação antes de qualquer emissão real.
-
-  Este módulo também NÃO implementa o transporte mTLS (certificado A1 do
-  emitente) que a SEFAZ exige na conexão SOAP real -- o `Transport` usado
-  aqui só define timeouts (ver `_TIMEOUT_SEGUNDOS`), sem certificado. Isso é
-  suficiente pros testes (que mockeiam `zeep.Client` inteiramente) mas o
-  mTLS precisa ser adicionado antes de qualquer chamada real.
+Confiança TLS: os servidores apresentam cadeia ICP-Brasil (ex.: SVRS, emitido
+pela AC SERPRO SSLv1), ausente do bundle do `certifi`; outros (ex.: SVAN) usam
+AC comercial. O contexto TLS confia nos dois: `certifi` + as raízes ICP-Brasil
+de `nfe_core/certs/icp-brasil-raizes.pem`.
 """
 from __future__ import annotations
 
-import asyncio
 import enum
+import os
+import ssl
+import tempfile
+import time
 from dataclasses import dataclass
+from pathlib import Path
 
-import zeep
+import certifi
+import httpx
+from lxml import etree
+
+from nfe_core.nfe import NFE_NS
+from nfe_core.webservices import url_servico
+from nfse_core.signer import load_pfx_pem
+
+SOAP12_NS = "http://www.w3.org/2003/05/soap-envelope"
+_WSDL_NS = "http://www.portalfiscal.inf.br/nfe/wsdl/"
+
+_ICP_BRASIL_RAIZES = Path(__file__).parent / "certs" / "icp-brasil-raizes.pem"
+
+# Timeout (s) de cada operação. Sem ele uma SEFAZ travada prenderia o
+# loop_worker compartilhado (que aguarda cada chamada em sequência, inclusive
+# a fila da NFS-e). Mesmo valor do cliente SEFIN da NFS-e.
+_TIMEOUT_SEGUNDOS = 60.0
+
+# Serviço -> (nome do serviço no WSDL, operação SOAP).
+_OPERACOES = {
+    "autorizacao": ("NFeAutorizacao4", "nfeAutorizacaoLote"),
+    "consulta_protocolo": ("NFeConsultaProtocolo4", "nfeConsultaNF"),
+    "status_servico": ("NFeStatusServico4", "nfeStatusServicoNF"),
+    "recepcao_evento": ("NFeRecepcaoEvento4", "nfeRecepcaoEvento"),
+}
 
 
 class AmbienteEnum(str, enum.Enum):
@@ -45,157 +57,263 @@ class AmbienteEnum(str, enum.Enum):
     producao = "producao"
 
 
-def _gerar_uf_endpoints() -> dict[str, dict[str, str]]:
-    """Gera as 4 URLs (autorização/consulta x homologação/produção) de cada
-    UF a partir de um padrão fixo -- ver aviso de PLACEHOLDER no topo do
-    módulo. Nenhuma dessas URLs deve ser considerada real."""
-    ufs = (
-        "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS",
-        "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC",
-        "SP", "SE", "TO",
-    )
-    endpoints: dict[str, dict[str, str]] = {}
-    for uf in ufs:
-        dominio = f"nfe.sefaz.{uf.lower()}.gov.br"
-        endpoints[uf] = {
-            "autorizacao_homologacao": (
-                f"https://{dominio}/ws/homologacao/NFeAutorizacao4/NFeAutorizacao4.asmx?wsdl"
-            ),
-            "autorizacao_producao": (
-                f"https://{dominio}/ws/producao/NFeAutorizacao4/NFeAutorizacao4.asmx?wsdl"
-            ),
-            "consulta_protocolo_homologacao": (
-                f"https://{dominio}/ws/homologacao/NFeConsultaProtocolo4/NFeConsultaProtocolo4.asmx?wsdl"
-            ),
-            "consulta_protocolo_producao": (
-                f"https://{dominio}/ws/producao/NFeConsultaProtocolo4/NFeConsultaProtocolo4.asmx?wsdl"
-            ),
-        }
-    return endpoints
+def _tp_amb(ambiente: AmbienteEnum) -> str:
+    return "1" if AmbienteEnum(ambiente) == AmbienteEnum.producao else "2"
 
 
-UF_ENDPOINTS: dict[str, dict[str, str]] = _gerar_uf_endpoints()
-
-# Timeout (s) do carregamento do WSDL e de cada operação SOAP. Sem ele o zeep
-# espera 300s pelo WSDL e indefinidamente pela operação -- uma SEFAZ travada
-# prenderia o loop_worker compartilhado (que aguarda cada chamada em
-# sequência, inclusive a fila da NFS-e). Mesmo valor do cliente SEFIN da
-# NFS-e (nfse_core/client.py).
-_TIMEOUT_SEGUNDOS = 60
-
-
-def _novo_cliente_zeep(url: str) -> zeep.Client:
-    transport = zeep.Transport(timeout=_TIMEOUT_SEGUNDOS, operation_timeout=_TIMEOUT_SEGUNDOS)
-    return zeep.Client(url, transport=transport)
+class SefazTransporteError(Exception):
+    """A SEFAZ não devolveu uma resposta de negócio legível (HTTP != 200,
+    SOAP Fault, corpo que não é XML). O estado da operação do lado dela é
+    desconhecido -- o chamador trata como falha transitória."""
 
 
 @dataclass
 class RespostaAutorizacao:
     """Resultado de uma autorização, já interpretado.
 
-    `autorizada` é a única coisa que o chamador precisa checar pra decidir o
-    caminho feliz (cStat 100). `bruta` guarda o objeto devolvido pelo zeep,
-    pra quem precisar inspecionar campos não cobertos aqui."""
+    `autorizada` é a única coisa que o chamador precisa checar para decidir o
+    caminho feliz (cStat 100). `prot_nfe` é o elemento protNFe serializado,
+    que junto da NF-e assinada forma o `nfeProc` (o XML de distribuição).
+    `bruta` é o XML de resposta inteiro, para evidência."""
     autorizada: bool
     c_stat: str | None = None
     x_motivo: str | None = None
     protocolo: str | None = None
-    bruta: object = None
+    prot_nfe: bytes | None = None
+    bruta: str | None = None
 
 
 @dataclass
-class RespostaConsulta:
-    """Resultado de uma consulta de protocolo, já interpretado (mesma forma
-    de `RespostaAutorizacao` -- ver docstring dela)."""
-    autorizada: bool
-    c_stat: str | None = None
-    x_motivo: str | None = None
+class RespostaConsulta(RespostaAutorizacao):
+    """Mesma forma de `RespostaAutorizacao`. Na consulta de uma NF-e
+    cancelada, o topo vem 101 e protNFe continua com o 100 da autorização
+    original -- lido como autorizada, o certo para o worker (a nota EXISTE na
+    SEFAZ com aquela chave; reenviar só daria duplicidade). `cancelada`
+    distingue esse caso."""
+    cancelada: bool = False
+
+
+@dataclass
+class RespostaStatus:
+    em_operacao: bool
+    c_stat: str | None
+    x_motivo: str | None
+    bruta: str | None = None
+
+
+@dataclass
+class RespostaEvento:
+    """Resultado do registro de um evento (ex.: cancelamento 110111).
+    `ret_evento` é o retEvento serializado, que junto do evento assinado forma
+    o `procEventoNFe`."""
+    registrado: bool
+    c_stat: str | None
+    x_motivo: str | None
     protocolo: str | None = None
-    bruta: object = None
+    ret_evento: bytes | None = None
+    bruta: str | None = None
 
 
-def _texto(valor) -> str | None:
-    """Converte pra str sem quebrar quando o campo não existir na resposta
-    (leitura tolerante -- mesma ideia de `nfse_core/resposta.py`, adaptada
-    pra objetos do zeep em vez de dict)."""
-    if valor is None:
-        return None
-    texto = str(valor)
-    return texto or None
+def _sem_declaracao(xml: bytes) -> bytes:
+    """Corpo XML sem a declaração `<?xml ...?>`, para embutir em outro
+    documento sem re-serializar (re-serializar poderia mexer no conteúdo
+    assinado e invalidar a assinatura)."""
+    texto = xml.lstrip()
+    if texto.startswith(b"<?xml"):
+        texto = texto[texto.index(b"?>") + 2:].lstrip()
+    return texto
 
 
-def _protocolo_de(resposta) -> str | None:
-    try:
-        return _texto(resposta.protNFe.infProt.nProt)
-    except AttributeError:
-        return None
-
-
-def _campo_efetivo(resposta, campo: str) -> str | None:
-    """Lê `campo` (cStat/xMotivo) da NF-e em si, não do envelope.
-
-    No retorno síncrono de `nfeAutorizacaoLote`, o cStat/xMotivo do TOPO são
-    do LOTE (ex.: 104 "Lote processado") -- o status da NF-e (100
-    "Autorizado o uso", ou a rejeição dela) fica em `protNFe.infProt`. Ler
-    só o topo faria toda autorização real virar "rejeitada" (104 != 100).
-    Sem `protNFe` (lote assíncrono 103/105, erro de lote, NF-e inexistente
-    na consulta -- 217) cai no topo, que aí é o único status que existe.
-    Mesmo padrão de `_protocolo_de`: zeep devolve elemento opcional ausente
-    como None, então `None.infProt` cai no AttributeError."""
-    try:
-        valor = _texto(getattr(resposta.protNFe.infProt, campo))
-    except AttributeError:
-        valor = None
-    if valor is not None:
-        return valor
-    return _texto(getattr(resposta, campo, None))
-
-
-def _ler_resposta_autorizacao(resposta) -> RespostaAutorizacao:
-    c_stat = _campo_efetivo(resposta, "cStat")
-    return RespostaAutorizacao(
-        autorizada=c_stat == "100",
-        c_stat=c_stat,
-        x_motivo=_campo_efetivo(resposta, "xMotivo"),
-        protocolo=_protocolo_de(resposta),
-        bruta=resposta,
+def _envelope(servico_wsdl: str, corpo: bytes) -> bytes:
+    return (
+        b'<?xml version="1.0" encoding="utf-8"?>'
+        b'<soap12:Envelope xmlns:soap12="' + SOAP12_NS.encode() + b'">'
+        b"<soap12:Body>"
+        b'<nfeDadosMsg xmlns="' + (_WSDL_NS + servico_wsdl).encode() + b'">'
+        + _sem_declaracao(corpo)
+        + b"</nfeDadosMsg></soap12:Body></soap12:Envelope>"
     )
 
 
-def _ler_resposta_consulta(resposta) -> RespostaConsulta:
-    # Na consulta (retConsSitNFe) de uma NF-e CANCELADA, o topo vem 101 e
-    # protNFe.infProt continua com o 100 da autorizacao original -- aqui isso
-    # le como autorizada, o que e o correto pro uso do worker (a nota EXISTE
-    # na SEFAZ com aquela chave; reenviar so daria duplicidade).
-    c_stat = _campo_efetivo(resposta, "cStat")
-    return RespostaConsulta(
-        autorizada=c_stat == "100",
-        c_stat=c_stat,
-        x_motivo=_campo_efetivo(resposta, "xMotivo"),
-        protocolo=_protocolo_de(resposta),
-        bruta=resposta,
-    )
+def _texto(no: etree._Element | None, tag: str) -> str | None:
+    if no is None:
+        return None
+    filho = no.find(f"{{{NFE_NS}}}{tag}")
+    if filho is None or filho.text is None:
+        return None
+    return filho.text.strip() or None
+
+
+def _ler_retorno(conteudo: bytes, tag_retorno: str) -> etree._Element:
+    try:
+        raiz = etree.fromstring(conteudo)
+    except etree.XMLSyntaxError as exc:
+        raise SefazTransporteError(f"resposta da SEFAZ não é XML: {conteudo[:300]!r}") from exc
+    fault = raiz.find(f".//{{{SOAP12_NS}}}Fault")
+    if fault is not None:
+        motivo = " ".join(t.strip() for t in fault.itertext() if t.strip())
+        raise SefazTransporteError(f"SOAP Fault da SEFAZ: {motivo[:500]}")
+    retorno = raiz.find(f".//{{{NFE_NS}}}{tag_retorno}")
+    if retorno is None:
+        raise SefazTransporteError(f"resposta da SEFAZ sem {tag_retorno}: {conteudo[:300]!r}")
+    return retorno
+
+
+def _id_lote() -> str:
+    # idLote: até 15 dígitos, só identifica o lote no retorno. Milissegundos
+    # desde a época (13 dígitos) bastam -- envio é uma NF-e por vez.
+    return str(int(time.time() * 1000))
+
+
+def _contexto_tls(pfx_base64: str, senha: str | None) -> ssl.SSLContext:
+    contexto = ssl.create_default_context(cafile=certifi.where())
+    contexto.load_verify_locations(cafile=str(_ICP_BRASIL_RAIZES))
+    key_pem, cert_pem, cadeia_pem = load_pfx_pem(pfx_base64, senha)
+    # load_cert_chain só aceita caminho de arquivo; os PEMs ficam em disco só
+    # o tempo de carregar e são apagados em seguida (a chave fica na memória
+    # do contexto).
+    with tempfile.TemporaryDirectory() as pasta:
+        caminho_cert = os.path.join(pasta, "cert.pem")
+        caminho_chave = os.path.join(pasta, "chave.pem")
+        with open(caminho_cert, "wb") as f:
+            f.write(cert_pem + b"".join(cadeia_pem))
+        with open(caminho_chave, "wb") as f:
+            f.write(key_pem)
+        contexto.load_cert_chain(caminho_cert, caminho_chave)
+    return contexto
 
 
 class SefazClient:
-    """Cliente SOAP da SEFAZ. Sem estado entre chamadas -- cada operação
-    cria seu próprio `zeep.Client` a partir da URL da UF/ambiente, pois cada
-    operação usa um WSDL (serviço) diferente."""
+    """Cliente da SEFAZ autenticado com o A1 do emitente.
 
-    async def autorizar(self, xml_assinado: bytes, uf: str, ambiente: AmbienteEnum) -> RespostaAutorizacao:
-        url = UF_ENDPOINTS[uf.upper()][f"autorizacao_{AmbienteEnum(ambiente).value}"]
-        return await asyncio.to_thread(self._autorizar_sync, url, xml_assinado)
+    O contexto TLS (certificado de cliente + raízes confiáveis) é montado uma
+    vez; cada operação abre a própria conexão -- o volume é baixo e assim não
+    há conexão pendurada para fechar. `transport` existe para os testes
+    (`httpx.MockTransport`); com ele o certificado não é carregado."""
 
-    def _autorizar_sync(self, url: str, xml_assinado: bytes) -> RespostaAutorizacao:
-        cliente = _novo_cliente_zeep(url)
-        resposta = cliente.service.nfeAutorizacaoLote(nfeDadosMsg=xml_assinado.decode("utf-8"))
-        return _ler_resposta_autorizacao(resposta)
+    def __init__(
+        self, pfx_base64: str | None = None, senha: str | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ):
+        self._transport = transport
+        self._tls: ssl.SSLContext | None = None
+        if transport is None:
+            if not pfx_base64:
+                raise ValueError("certificado A1 do emitente é obrigatório para falar com a SEFAZ")
+            self._tls = _contexto_tls(pfx_base64, senha)
+
+    def _http(self) -> httpx.AsyncClient:
+        if self._transport is not None:
+            return httpx.AsyncClient(transport=self._transport, timeout=_TIMEOUT_SEGUNDOS)
+        return httpx.AsyncClient(verify=self._tls, timeout=_TIMEOUT_SEGUNDOS)
+
+    async def _chamar(self, uf: str, ambiente: AmbienteEnum, servico: str, corpo: bytes) -> bytes:
+        servico_wsdl, operacao = _OPERACOES[servico]
+        url = url_servico(uf, AmbienteEnum(ambiente).value, servico)
+        acao = f"{_WSDL_NS}{servico_wsdl}/{operacao}"
+        try:
+            async with self._http() as http:
+                resposta = await http.post(
+                    url, content=_envelope(servico_wsdl, corpo),
+                    headers={"Content-Type": f'application/soap+xml; charset=utf-8; action="{acao}"'},
+                )
+        except httpx.HTTPError as exc:
+            raise SefazTransporteError(f"falha de comunicação com a SEFAZ ({url}): {exc}") from exc
+        # SOAP 1.2 devolve Fault com HTTP 500; o corpo diz mais que o status.
+        if resposta.status_code != 200 and b"Fault" not in resposta.content:
+            raise SefazTransporteError(
+                f"SEFAZ respondeu HTTP {resposta.status_code} ({url}): {resposta.text[:300]}"
+            )
+        return resposta.content
+
+    async def status_servico(self, uf: str, ambiente: AmbienteEnum, c_uf: str) -> RespostaStatus:
+        """Consulta se o autorizador está em operação (cStat 107). Não emite
+        nada: serve para testar certificado, cadeia TLS e endereço."""
+        corpo = (
+            f'<consStatServ xmlns="{NFE_NS}" versao="4.00"><tpAmb>{_tp_amb(ambiente)}</tpAmb>'
+            f"<cUF>{c_uf}</cUF><xServ>STATUS</xServ></consStatServ>"
+        ).encode()
+        conteudo = await self._chamar(uf, ambiente, "status_servico", corpo)
+        ret = _ler_retorno(conteudo, "retConsStatServ")
+        c_stat = _texto(ret, "cStat")
+        return RespostaStatus(
+            em_operacao=c_stat == "107", c_stat=c_stat, x_motivo=_texto(ret, "xMotivo"),
+            bruta=conteudo.decode("utf-8", "replace"),
+        )
+
+    async def autorizar(self, xml_nfe_assinado: bytes, uf: str, ambiente: AmbienteEnum) -> RespostaAutorizacao:
+        """Envia UMA NF-e assinada em lote síncrono (indSinc=1)."""
+        corpo = (
+            f'<enviNFe xmlns="{NFE_NS}" versao="4.00"><idLote>{_id_lote()}</idLote><indSinc>1</indSinc>'
+        ).encode() + _sem_declaracao(xml_nfe_assinado) + b"</enviNFe>"
+        conteudo = await self._chamar(uf, ambiente, "autorizacao", corpo)
+        ret = _ler_retorno(conteudo, "retEnviNFe")
+        return _resposta_com_protocolo(RespostaAutorizacao, ret, conteudo)
 
     async def consultar_protocolo(self, chave_acesso: str, uf: str, ambiente: AmbienteEnum) -> RespostaConsulta:
-        url = UF_ENDPOINTS[uf.upper()][f"consulta_protocolo_{AmbienteEnum(ambiente).value}"]
-        return await asyncio.to_thread(self._consultar_protocolo_sync, url, chave_acesso)
+        corpo = (
+            f'<consSitNFe xmlns="{NFE_NS}" versao="4.00"><tpAmb>{_tp_amb(ambiente)}</tpAmb>'
+            f"<xServ>CONSULTAR</xServ><chNFe>{chave_acesso}</chNFe></consSitNFe>"
+        ).encode()
+        conteudo = await self._chamar(uf, ambiente, "consulta_protocolo", corpo)
+        ret = _ler_retorno(conteudo, "retConsSitNFe")
+        resposta = _resposta_com_protocolo(RespostaConsulta, ret, conteudo)
+        # 101 = cancelamento homologado; 151 = cancelamento fora de prazo homologado.
+        resposta.cancelada = _texto(ret, "cStat") in ("101", "151")
+        return resposta
 
-    def _consultar_protocolo_sync(self, url: str, chave_acesso: str) -> RespostaConsulta:
-        cliente = _novo_cliente_zeep(url)
-        resposta = cliente.service.nfeConsultaNF(nfeDadosMsg=chave_acesso)
-        return _ler_resposta_consulta(resposta)
+    async def registrar_evento(self, env_evento_assinado: bytes, uf: str, ambiente: AmbienteEnum) -> RespostaEvento:
+        conteudo = await self._chamar(uf, ambiente, "recepcao_evento", env_evento_assinado)
+        ret = _ler_retorno(conteudo, "retEnvEvento")
+        ret_evento = ret.find(f"{{{NFE_NS}}}retEvento")
+        inf = ret_evento.find(f"{{{NFE_NS}}}infEvento") if ret_evento is not None else None
+        if inf is None:
+            # Lote recusado inteiro (ex.: 215 falha de schema): o status mora no topo.
+            return RespostaEvento(
+                registrado=False, c_stat=_texto(ret, "cStat"), x_motivo=_texto(ret, "xMotivo"),
+                bruta=conteudo.decode("utf-8", "replace"),
+            )
+        c_stat = _texto(inf, "cStat")
+        return RespostaEvento(
+            # 135 = evento registrado e vinculado; 136 = registrado sem vínculo;
+            # 155 = cancelamento homologado fora de prazo.
+            registrado=c_stat in ("135", "136", "155"),
+            c_stat=c_stat,
+            x_motivo=_texto(inf, "xMotivo"),
+            protocolo=_texto(inf, "nProt"),
+            ret_evento=etree.tostring(ret_evento),
+            bruta=conteudo.decode("utf-8", "replace"),
+        )
+
+
+def _resposta_com_protocolo(classe, ret: etree._Element, conteudo: bytes):
+    """Lê cStat/xMotivo da NF-e em si (protNFe/infProt), não do envelope.
+
+    No retorno síncrono os campos do TOPO são do LOTE (ex.: 104 "Lote
+    processado"); o status da NF-e (100, ou a rejeição dela) fica em
+    protNFe/infProt. Sem protNFe (erro de lote, NF-e inexistente na consulta
+    -- 217) vale o topo, único status que existe."""
+    prot = ret.find(f"{{{NFE_NS}}}protNFe")
+    inf_prot = prot.find(f"{{{NFE_NS}}}infProt") if prot is not None else None
+    c_stat = _texto(inf_prot, "cStat") or _texto(ret, "cStat")
+    x_motivo = _texto(inf_prot, "xMotivo") or _texto(ret, "xMotivo")
+    return classe(
+        autorizada=c_stat == "100",
+        c_stat=c_stat,
+        x_motivo=x_motivo,
+        protocolo=_texto(inf_prot, "nProt"),
+        prot_nfe=etree.tostring(prot) if prot is not None else None,
+        bruta=conteudo.decode("utf-8", "replace"),
+    )
+
+
+def montar_proc(raiz: str, documento_assinado: bytes, retorno: bytes, versao: str) -> bytes:
+    """Junta o documento assinado e o retorno da SEFAZ no XML de
+    distribuição (`nfeProc` = NFe + protNFe; `procEventoNFe` = evento +
+    retEvento), sem re-serializar o conteúdo assinado."""
+    return (
+        f'<?xml version="1.0" encoding="UTF-8"?><{raiz} xmlns="{NFE_NS}" versao="{versao}">'.encode()
+        + _sem_declaracao(documento_assinado)
+        + _sem_declaracao(retorno)
+        + f"</{raiz}>".encode()
+    )

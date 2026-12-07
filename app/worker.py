@@ -18,7 +18,9 @@ from app.crypto import decifrar
 from app.models import (
     AmbienteEnum, Cliente, Emissao, EmissaoNfe, Empresa, ItemEmissaoNfe, Produto, ProvedorEmissao, StatusEmissao,
 )
-from nfe_core import NFE_NS, SefazClient, build_nfe_xml, eh_autorizado, eh_denegado, nao_encontrada, sign_nfe
+from nfe_core import (
+    NFE_NS, SefazClient, build_nfe_xml, eh_autorizado, eh_denegado, montar_proc, nao_encontrada, sign_nfe,
+)
 from nfe_core import AmbienteEnum as AmbienteNfe
 from nfse_core import (
     CertificateError,
@@ -633,6 +635,24 @@ async def processar_reemissao_automatica_pendente(session: AsyncSession) -> bool
     return True
 
 
+def _certificado_da_empresa(empresa: Empresa, settings: Settings) -> tuple[str, str | None]:
+    """(PFX em base64, senha) decifrados. Levanta InvalidToken se a FERNET_KEY mudou."""
+    pfx_base64 = decifrar(empresa.certificado_pfx_cifrado, settings.fernet_key)
+    senha = (
+        decifrar(empresa.certificado_senha_cifrada, settings.fernet_key)
+        if empresa.certificado_senha_cifrada
+        else None
+    )
+    return pfx_base64, senha
+
+
+def _detalhe_certificado(exc: Exception) -> str:
+    return str(exc) or (
+        "certificado cifrado desta empresa nao pode ser decifrado com a "
+        "FERNET_KEY atual (recadastre o certificado)"
+    )
+
+
 async def _montar_e_assinar_nfe(
     session: AsyncSession, emissao: EmissaoNfe, empresa: Empresa, ambiente: AmbienteEnum, settings: Settings,
 ) -> tuple[str, bytes]:
@@ -647,12 +667,7 @@ async def _montar_e_assinar_nfe(
     em toda retentativa, mesmo cruzando a virada do mes. A chave sai do Id do
     infNFe que o proprio build_nfe_xml gravou -- uma unica fonte de verdade,
     sem recalcular chave_de_acesso() separadamente."""
-    pfx_base64 = decifrar(empresa.certificado_pfx_cifrado, settings.fernet_key)
-    senha = (
-        decifrar(empresa.certificado_senha_cifrada, settings.fernet_key)
-        if empresa.certificado_senha_cifrada
-        else None
-    )
+    pfx_base64, senha = _certificado_da_empresa(empresa, settings)
     cliente = await session.get(Cliente, emissao.cliente_id)
     itens_db = (await session.execute(
         select(ItemEmissaoNfe).where(ItemEmissaoNfe.emissao_nfe_id == emissao.id).order_by(ItemEmissaoNfe.id)
@@ -702,9 +717,9 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
     com a chave gravada. Se ja esta autorizada, registra e NAO remonta -- o
     xml_nfe gravado e exatamente o que foi enviado (gravado antes de cada
     envio) e e o que a SEFAZ autorizou; remontar com cadastro alterado
-    guardaria um XML diferente do autorizado. Tambem nao depende do
-    certificado/cadastro estar OK pra reconhecer uma autorizacao que ja
-    aconteceu. Uso denegado (110/301/302) na consulta tambem e final: registra
+    guardaria um XML diferente do autorizado. Nao depende do cadastro estar
+    OK pra reconhecer uma autorizacao que ja aconteceu (o certificado sim: a
+    SEFAZ so atende conexao mTLS com o A1 do emitente). Uso denegado (110/301/302) na consulta tambem e final: registra
     a denegacao (com protocolo) sem remontar. So remonta, confere a chave e
     envia quando a SEFAZ responde 217 (chave nao consta na base); qualquer
     outra resposta e inconclusiva -- rejeita a linha com CONSULTA_INCONCLUSIVA
@@ -760,12 +775,17 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
         # falhar, nada foi enviado e a proxima tentativa decide de novo.
         ambiente_emissao = AmbienteEnum(empresa.ambiente)
     ambiente = AmbienteNfe(ambiente_emissao.value)
-    cliente_sefaz = SefazClient()
+    # A SEFAZ so aceita conexao autenticada pelo A1 do emitente (mTLS), ate
+    # para consultar -- sem certificado utilizavel nao ha o que tentar.
+    try:
+        cliente_sefaz = SefazClient(*_certificado_da_empresa(empresa, settings))
+    except (CertificateError, InvalidToken, ValueError) as exc:
+        await _marcar_rejeitada(session, emissao, "CERTIFICADO_OU_DADOS", _detalhe_certificado(exc))
+        return True
 
-    # O SefazClient nao tem uma excecao propria de transporte: repassa o que
-    # o zeep levantar. Por isso o `except Exception` abaixo, escopado SO as
-    # chamadas a SEFAZ (nunca ao resto da funcao): qualquer falha nelas e
-    # tratada como transporte, isolada nesta linha.
+    # `except Exception` abaixo escopado SO as chamadas a SEFAZ (nunca ao
+    # resto da funcao): qualquer falha nelas (SefazTransporteError, TLS,
+    # timeout) e tratada como transporte, isolada nesta linha.
     resposta = None
     if ja_submetida:
         try:
@@ -816,11 +836,7 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
             # volta a pendente no rollback e, sendo a mais antiga, e
             # repescada a cada volta pra sempre -- travando a fila de NF-e de
             # todas as empresas atras dela.
-            detalhe = str(exc) or (
-                "certificado cifrado desta empresa nao pode ser decifrado com a "
-                "FERNET_KEY atual (recadastre o certificado)"
-            )
-            await _marcar_rejeitada(session, emissao, "CERTIFICADO_OU_DADOS", detalhe)
+            await _marcar_rejeitada(session, emissao, "CERTIFICADO_OU_DADOS", _detalhe_certificado(exc))
             return True
 
         if ja_submetida and chave != emissao.chave_acesso:
@@ -865,6 +881,10 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
     if eh_autorizado(resposta.c_stat):
         emissao.status = StatusEmissao.autorizada
         emissao.protocolo_autorizacao = resposta.protocolo
+        if resposta.prot_nfe and emissao.xml_nfe and etree.fromstring(emissao.xml_nfe).tag == f"{{{NFE_NS}}}NFe":
+            # XML de distribuicao (nfeProc = NF-e assinada + protocolo): e o
+            # que o destinatario precisa receber e o que vale como documento.
+            emissao.xml_nfe = montar_proc("nfeProc", emissao.xml_nfe, resposta.prot_nfe, "4.00")
         # Limpa erro/agendamento de uma tentativa rejeitada anterior.
         emissao.erros = None
         emissao.proxima_tentativa_em = None

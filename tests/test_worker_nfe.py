@@ -679,3 +679,44 @@ async def test_loop_worker_processa_nfe_e_aplica_pacing(monkeypatch):
 
     assert chamadas == ["reemissao_nfe", "pendente_nfe", "reemissao_nfe", "pendente_nfe"]
     assert pausas == [worker.PACING_SEGUNDOS]
+
+
+@patch("app.worker.SefazClient")
+async def test_autorizada_guarda_nfeproc_com_a_nfe_assinada_e_o_protocolo(mock_client_cls, db_session):
+    prot = (
+        f'<protNFe xmlns="{NFE_NS}" versao="4.00"><infProt><nProt>999</nProt>'
+        "<cStat>100</cStat></infProt></protNFe>"
+    ).encode()
+    resposta = _resposta_autorizada("999")
+    resposta.prot_nfe = prot
+    mock_client_cls.return_value.autorizar = AsyncMock(return_value=resposta)
+    emissao = await _criar_emissao_nfe_pendente(db_session, numero=8)
+
+    await processar_uma_pendente_nfe(db_session, get_settings())
+
+    await db_session.refresh(emissao)
+    xml_enviado = mock_client_cls.return_value.autorizar.call_args.args[0]
+    raiz = etree.fromstring(emissao.xml_nfe)
+    assert raiz.tag == f"{{{NFE_NS}}}nfeProc"
+    assert [filho.tag for filho in raiz] == [f"{{{NFE_NS}}}NFe", f"{{{NFE_NS}}}protNFe"]
+    # a NF-e dentro do nfeProc e byte a byte a que foi assinada e enviada
+    assert xml_enviado.split(b"?>", 1)[1].strip() in emissao.xml_nfe
+
+
+@patch("app.worker.SefazClient")
+async def test_retentativa_com_certificado_ilegivel_nao_consulta_nem_reenvia(mock_client_cls, db_session):
+    mock_client_cls.return_value.consultar_protocolo = AsyncMock()
+    mock_client_cls.return_value.autorizar = AsyncMock()
+    emissao = await _criar_emissao_nfe_pendente(db_session, fernet_key=Fernet.generate_key().decode())
+    emissao.chave_acesso = _CHAVE_ANTERIOR
+    emissao.xml_nfe = _XML_ANTERIOR
+    emissao.ambiente = AmbienteEnum.homologacao
+    await db_session.commit()
+
+    assert await processar_uma_pendente_nfe(db_session, get_settings()) is True
+
+    mock_client_cls.return_value.consultar_protocolo.assert_not_called()
+    mock_client_cls.return_value.autorizar.assert_not_called()
+    await db_session.refresh(emissao)
+    assert emissao.status == StatusEmissao.rejeitada
+    assert emissao.xml_nfe == _XML_ANTERIOR
