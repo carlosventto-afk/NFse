@@ -1,4 +1,5 @@
 """Testes de nfe_core.nfe: NfeData, chave de acesso e build_nfe_xml."""
+from dataclasses import fields
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -7,14 +8,9 @@ from lxml import etree
 
 from app.adapters.icms import calcular_icms_item
 from nfe_core.nfe import NFE_NS, NfeData, NfeItemData, build_nfe_xml, chave_de_acesso
+from tests.nfe_dados import ENDERECO_DESTINATARIO, ENDERECO_EMITENTE
 
-_ITEM_FIELDS = {
-    "n_item", "c_prod", "descricao", "ncm", "cfop", "unidade", "quantidade",
-    "valor_unitario", "valor_total", "cst_icms", "csosn_icms", "base_icms",
-    "valor_icms", "valor_icms_uf_remetente", "valor_icms_uf_destino", "valor_fcp",
-    "codigo_anp", "descricao_anp", "uf_consumo", "percentual_biodiesel",
-    "aliquota_ad_rem_icms", "valor_icms_mono",
-}
+_ITEM_FIELDS = {f.name for f in fields(NfeItemData)}
 
 
 def _nfe_data_minima(**overrides) -> NfeData:
@@ -32,6 +28,7 @@ def _nfe_data_minima(**overrides) -> NfeData:
         "csosn_icms": None,
         "base_icms": Decimal("10.00"),
         "valor_icms": Decimal("1.80"),
+        "aliquota_icms": Decimal("18"),
         "valor_icms_uf_remetente": None,
         "valor_icms_uf_destino": None,
         "valor_fcp": None,
@@ -55,6 +52,9 @@ def _nfe_data_minima(**overrides) -> NfeData:
         "dest_uf": "PA",
         "dest_ie": None,
         "itens": [NfeItemData(**item_kwargs)],
+        "emit_razao_social": "Empresa Teste Ltda",
+        "emit_endereco": ENDERECO_EMITENTE,
+        "dest_endereco": ENDERECO_DESTINATARIO,
     }
     data_kwargs.update(overrides)
     return NfeData(**data_kwargs)
@@ -74,10 +74,18 @@ def test_build_nfe_xml_rejeita_item_sem_cst_nem_csosn():
 
 
 def test_build_nfe_xml_inclui_icms_uf_destino_quando_interestadual():
-    data = _nfe_data_minima(emit_uf="PA", dest_uf="SP",
-                             valor_icms_uf_destino=Decimal("10.00"), valor_fcp=Decimal("2.00"))
+    data = _nfe_data_minima(emit_uf="PA", dest_uf="SP", aliquota_icms=Decimal("12"),
+                             aliquota_interestadual=Decimal("12"), aliquota_interna_destino=Decimal("18"),
+                             valor_icms_uf_destino=Decimal("10.00"), valor_icms_uf_remetente=Decimal("0"),
+                             valor_fcp=Decimal("2.00"))
     xml = build_nfe_xml(data)
-    assert b"vICMSUFDest" in xml
+    uf_dest = etree.fromstring(xml).find(f".//{{{NFE_NS}}}ICMSUFDest")
+    assert _filhos(uf_dest) == [
+        "vBCUFDest", "pFCPUFDest", "pICMSUFDest", "pICMSInter", "pICMSInterPart",
+        "vFCPUFDest", "vICMSUFDest", "vICMSUFRemet",
+    ]
+    assert uf_dest.findtext(f"{{{NFE_NS}}}pICMSInter") == "12.00"
+    assert uf_dest.findtext(f"{{{NFE_NS}}}vICMSUFDest") == "10.00"
     assert b"vFCP" in xml
 
 
@@ -154,33 +162,52 @@ def test_build_nfe_xml_cst_sem_calculo_omite_vbc_e_vicms(cst):
     assert grupo.find(f"{{{NFE_NS}}}CST").text == cst
 
 
-@pytest.mark.parametrize("cst", ["00", "10", "20", "51", "70", "90"])
-def test_build_nfe_xml_cst_com_vbc_vicms_mantem_vbc_e_vicms(cst):
+@pytest.mark.parametrize("cst", ["00", "90"])
+def test_build_nfe_xml_cst_tributado_gera_modbc_vbc_picms_vicms(cst):
     grupo = _icms_grupo(build_nfe_xml(_nfe_data_minima(cst_icms=cst)))
     assert etree.QName(grupo).localname == f"ICMS{cst}"
+    assert _filhos(grupo) == ["orig", "CST", "modBC", "vBC", "pICMS", "vICMS"]
     assert grupo.find(f"{{{NFE_NS}}}vBC").text == "10.00"
+    assert grupo.find(f"{{{NFE_NS}}}pICMS").text == "18.0000"
     assert grupo.find(f"{{{NFE_NS}}}vICMS").text == "1.80"
 
 
-@pytest.mark.parametrize("cst", ["30", "60"])
-def test_build_nfe_xml_cst_30_e_60_omitem_vbc_e_vicms(cst):
-    # CST 30 (isenta/nao tributada com ST) e 60 (ST ja retido) nao tem
-    # vBC/vICMS no leiaute -- a antiga skip-list deixava passar.
+def test_build_nfe_xml_cst_00_sem_aliquota_recusa():
+    with pytest.raises(ValueError, match="alíquota do ICMS"):
+        build_nfe_xml(_nfe_data_minima(cst_icms="00", aliquota_icms=None))
+
+
+@pytest.mark.parametrize("cst", ["10", "20", "30", "70"])
+def test_build_nfe_xml_recusa_cst_com_st_ou_reducao_de_base(cst):
+    with pytest.raises(ValueError, match="ainda não é"):
+        build_nfe_xml(_nfe_data_minima(cst_icms=cst))
+
+
+@pytest.mark.parametrize("cst", ["51", "60"])
+def test_build_nfe_xml_cst_51_e_60_omitem_vbc_e_vicms(cst):
+    # 51 (diferimento) tem os valores opcionais e 60 (ST ja retido) nao os
+    # tem: sai so orig + CST, e nada disso entra no total.
     data = _nfe_data_minima(cst_icms=cst, base_icms=Decimal("10.00"), valor_icms=Decimal("1.80"))
     grupo = _icms_grupo(build_nfe_xml(data))
     assert etree.QName(grupo).localname == f"ICMS{cst}"
     assert _filhos(grupo) == ["orig", "CST"]
 
 
-def test_build_nfe_xml_csosn_101_omite_vbc_e_vicms():
-    # Regressao: CSOSN 101 (o mais comum do Simples Nacional) NAO tem
-    # vBC/vICMS no leiaute (tem pCredSN/vCredICMSSN, ainda nao modelados).
-    # Grupo sai "pelado" (orig+CSOSN) em vez de com campos errados.
+def test_build_nfe_xml_csosn_101_gera_credito_do_simples():
+    # CSOSN 101 nao tem vBC/vICMS: tem o credito do Simples (pCredSN/vCredICMSSN).
     data = _nfe_data_minima(emit_crt=1, cst_icms=None, csosn_icms="101",
-                             base_icms=Decimal("10.00"), valor_icms=Decimal("1.20"))
+                             base_icms=Decimal("10.00"), valor_icms=Decimal("1.20"),
+                             aliquota_credito_sn=Decimal("2.56"), valor_credito_sn=Decimal("0.26"))
     grupo = _icms_grupo(build_nfe_xml(data))
     assert etree.QName(grupo).localname == "ICMSSN101"
-    assert _filhos(grupo) == ["orig", "CSOSN"]
+    assert _filhos(grupo) == ["orig", "CSOSN", "pCredSN", "vCredICMSSN"]
+    assert grupo.findtext(f"{{{NFE_NS}}}pCredSN") == "2.5600"
+
+
+def test_build_nfe_xml_csosn_101_sem_aliquota_de_credito_recusa():
+    data = _nfe_data_minima(emit_crt=1, cst_icms=None, csosn_icms="101")
+    with pytest.raises(ValueError, match="crédito do Simples"):
+        build_nfe_xml(data)
 
 
 def test_build_nfe_xml_csosn_900_mantem_vbc_e_vicms():
@@ -189,7 +216,7 @@ def test_build_nfe_xml_csosn_900_mantem_vbc_e_vicms():
                              base_icms=Decimal("10.00"), valor_icms=Decimal("1.20"))
     grupo = _icms_grupo(build_nfe_xml(data))
     assert etree.QName(grupo).localname == "ICMSSN900"
-    assert _filhos(grupo) == ["orig", "CSOSN", "vBC", "vICMS"]
+    assert _filhos(grupo) == ["orig", "CSOSN", "modBC", "vBC", "pICMS", "vICMS"]
     assert grupo.find(f"{{{NFE_NS}}}vBC").text == "10.00"
     assert grupo.find(f"{{{NFE_NS}}}vICMS").text == "1.20"
 
@@ -217,7 +244,8 @@ def test_ie_vazia_e_nao_contribuinte_tanto_no_calculo_quanto_no_xml(dest_ie):
 
     data = _nfe_data_minima(
         emit_uf="PA", dest_uf="SP", dest_ie=dest_ie,
-        base_icms=icms.base_icms, valor_icms=icms.valor_icms,
+        base_icms=icms.base_icms, valor_icms=icms.valor_icms, aliquota_icms=icms.aliquota_icms,
+        aliquota_interestadual=icms.aliquota_interestadual, aliquota_interna_destino=icms.aliquota_interna_destino,
         valor_icms_uf_remetente=icms.valor_icms_uf_remetente,
         valor_icms_uf_destino=icms.valor_icms_uf_destino, valor_fcp=icms.valor_fcp,
     )
@@ -269,7 +297,7 @@ def _comb(xml: bytes) -> etree._Element | None:
 def test_build_nfe_xml_item_com_codigo_anp_gera_comb_como_ultimo_filho_de_prod():
     xml = build_nfe_xml(_nfe_data_minima(**_ANP, percentual_biodiesel=Decimal("14")))
     prod = _prod(xml)
-    assert _filhos(prod)[-2:] == ["vProd", "comb"]
+    assert _filhos(prod)[-2:] == ["indTot", "comb"]
     comb = _comb(xml)
     assert _filhos(comb) == ["cProdANP", "descANP", "UFCons", "pBio"]
     assert comb.findtext(f"{{{NFE_NS}}}cProdANP") == "320102001"
@@ -282,7 +310,7 @@ def test_build_nfe_xml_item_sem_codigo_anp_nao_gera_comb():
     xml = build_nfe_xml(_nfe_data_minima())
     assert _comb(xml) is None
     assert b"comb" not in xml
-    assert _filhos(_prod(xml))[-1] == "vProd"
+    assert _filhos(_prod(xml))[-1] == "indTot"
 
 
 def test_build_nfe_xml_comb_omite_pbio_quando_nao_informado():
@@ -413,4 +441,4 @@ def test_build_nfe_xml_item_comum_com_ad_rem_nao_gera_grupo_monofasico():
     data = _nfe_data_minima(aliquota_ad_rem_icms=Decimal("1.2"), valor_icms_mono=Decimal("1.20"))
     grupo = _icms_grupo(build_nfe_xml(data))
     assert etree.QName(grupo).localname == "ICMS00"
-    assert _filhos(grupo) == ["orig", "CST", "vBC", "vICMS"]
+    assert _filhos(grupo) == ["orig", "CST", "modBC", "vBC", "pICMS", "vICMS"]

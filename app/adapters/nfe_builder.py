@@ -15,7 +15,8 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from app.adapters.icms import calcular_icms_item
 from app.models import AmbienteEnum, Cliente, Empresa, Produto
-from nfe_core.nfe import NfeData, NfeItemData
+from app.municipios import municipio
+from nfe_core.nfe import EnderecoNfe, NfeData, NfeItemData, ResponsavelTecnico
 
 _CENTAVOS = Decimal("0.01")
 
@@ -47,8 +48,67 @@ class ItemPedido:
     cfop_override: str | None = None
 
 
+@dataclass
+class DadosOperacao:
+    """Escolhas feitas na tela de emissão (gravadas em EmissaoNfe)."""
+    natureza_operacao: str = "VENDA DE MERCADORIA"
+    indicador_presenca: int = 9
+    modalidade_frete: int = 9
+    forma_pagamento: str = "17"
+    informacoes_complementares: str | None = None
+
+
 def _arredondar(valor: Decimal) -> Decimal:
     return valor.quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
+
+
+def _percentual(base: Decimal, aliquota: Decimal | None) -> Decimal | None:
+    return None if aliquota is None else _arredondar(base * aliquota / Decimal("100"))
+
+
+def _endereco(dono: str, registro: Empresa | Cliente, telefone: str | None) -> EnderecoNfe:
+    """Endereço completo para a NF-e; erro claro dizendo o que falta e onde."""
+    faltando = [
+        rotulo for rotulo, valor in (
+            ("logradouro", registro.logradouro), ("número", registro.numero), ("bairro", registro.bairro),
+            ("município (código IBGE)", registro.municipio_ibge),
+        ) if not (valor or "").strip()
+    ]
+    local = "nas configurações da empresa" if dono == "emitente" else f"no cadastro do cliente '{registro.nome}'"
+    if faltando:
+        raise ValueError(f"endereço do {dono} incompleto: falta {', '.join(faltando)} -- preencha {local}")
+    achado = municipio(registro.municipio_ibge)
+    if achado is None:
+        raise ValueError(
+            f"código IBGE do município do {dono} não existe: '{registro.municipio_ibge}' -- corrija {local}"
+        )
+    nome_municipio, uf_municipio = achado
+    return EnderecoNfe(
+        logradouro=registro.logradouro, numero=registro.numero, bairro=registro.bairro,
+        complemento=registro.complemento, codigo_municipio=registro.municipio_ibge,
+        nome_municipio=nome_municipio, uf=uf_municipio, cep=registro.cep, telefone=telefone,
+    )
+
+
+def _pis_cofins(produto: Produto, empresa: Empresa, valor_total: Decimal) -> dict:
+    """CST/alíquota/valor de PIS e COFINS do item. Sem cadastro no produto,
+    o Simples Nacional usa CST 49 sem valor (recolhe no DAS); o Regime
+    Normal precisa do cadastro -- não há alíquota segura para presumir."""
+    campos = {}
+    for tributo in ("pis", "cofins"):
+        cst = (getattr(produto, f"cst_{tributo}") or "").strip()
+        aliquota = getattr(produto, f"aliquota_{tributo}")
+        if not cst:
+            if empresa.crt not in _CRT_SIMPLES_NACIONAL:
+                raise ValueError(
+                    f"produto '{produto.descricao}' sem CST de {tributo.upper()} cadastrado -- no "
+                    "Regime Normal ele é obrigatório (preencha no cadastro do produto)"
+                )
+            cst, aliquota = "49", None
+        campos[f"cst_{tributo}"] = cst
+        campos[f"aliquota_{tributo}"] = aliquota
+        campos[f"valor_{tributo}"] = _percentual(valor_total, aliquota) or Decimal("0.00")
+    return campos
 
 
 def _ie_do_cliente(cliente: Cliente) -> str | None:
@@ -92,6 +152,9 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
         percentual_biodiesel=produto.percentual_biodiesel,
         # UFCons e a UF onde o combustivel e consumido -- aqui, a do destinatario.
         uf_consumo=cliente.uf if produto.codigo_anp else None,
+        origem=produto.origem or 0,
+        gtin=produto.gtin,
+        **_pis_cofins(produto, empresa, valor_total),
     )
 
     if eh_monofasico:
@@ -125,14 +188,27 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
             **campos_comb,
         )
 
+    # Venda interna: a alíquota é a interna do próprio estado (cadastro do
+    # produto; o pedido pode informar no item). Interestadual: o item informa
+    # a interna do DESTINO, usada só na partilha (DIFAL).
+    interna = (empresa.uf or "").strip().upper() == (cliente.uf or "").strip().upper()
+    aliquota_informada = item.aliquota_interna_destino
+    if interna and aliquota_informada is None:
+        aliquota_informada = produto.aliquota_icms
     icms = calcular_icms_item(
         valor_total=valor_total,
         uf_emitente=empresa.uf,
         uf_destino=cliente.uf,
-        aliquota_interna_destino=item.aliquota_interna_destino,
+        aliquota_interna_destino=aliquota_informada,
         cst_ou_csosn=cst_icms if cst_icms is not None else csosn_icms,
         dest_ie=_ie_do_cliente(cliente),
     )
+    credito_sn = {}
+    if (csosn_icms or "").strip() == "101":
+        credito_sn = dict(
+            aliquota_credito_sn=empresa.aliquota_credito_sn,
+            valor_credito_sn=_percentual(valor_total, empresa.aliquota_credito_sn),
+        )
 
     return NfeItemData(
         n_item=n_item,
@@ -151,6 +227,10 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
         valor_icms_uf_remetente=icms.valor_icms_uf_remetente,
         valor_icms_uf_destino=icms.valor_icms_uf_destino,
         valor_fcp=icms.valor_fcp,
+        aliquota_icms=icms.aliquota_icms,
+        aliquota_interestadual=icms.aliquota_interestadual,
+        aliquota_interna_destino=icms.aliquota_interna_destino,
+        **credito_sn,
         **campos_comb,
     )
 
@@ -164,6 +244,8 @@ def montar_nfe_data(
     itens: list[ItemPedido],
     dh_emi: datetime | None = None,
     ambiente: AmbienteEnum | None = None,
+    operacao: DadosOperacao | None = None,
+    responsavel_tecnico: ResponsavelTecnico | None = None,
 ) -> NfeData:
     """`dh_emi` entra no AAMM da chave de acesso. O worker passa um instante
     fixo (EmissaoNfe.criado_em) pra chave ser estavel entre retentativas;
@@ -175,6 +257,16 @@ def montar_nfe_data(
     a primeira montagem. Sem ele, usa o ambiente atual da empresa."""
     if ambiente is None:
         ambiente = empresa.ambiente
+    operacao = operacao or DadosOperacao()
+    if not (empresa.razao_social or "").strip():
+        raise ValueError("razão social da empresa não preenchida -- preencha nas configurações da empresa")
+    if not (empresa.inscricao_estadual or "").strip():
+        raise ValueError(
+            "inscrição estadual da empresa não preenchida -- é obrigatória para emitir NF-e "
+            "(preencha nas configurações da empresa)"
+        )
+    endereco_emitente = _endereco("emitente", empresa, empresa.telefone)
+    endereco_destinatario = _endereco("destinatário", cliente, cliente.telefone)
     itens_nfe = [
         _montar_item(n_item, produtos_por_id[item.produto_id], item, empresa, cliente)
         for n_item, item in enumerate(itens, start=1)
@@ -198,4 +290,15 @@ def montar_nfe_data(
         dest_uf=cliente.uf,
         dest_ie=_ie_do_cliente(cliente),
         itens=itens_nfe,
+        emit_razao_social=empresa.razao_social,
+        emit_nome_fantasia=empresa.nome_fantasia,
+        emit_endereco=endereco_emitente,
+        dest_endereco=endereco_destinatario,
+        dest_email=cliente.email,
+        nat_op=operacao.natureza_operacao,
+        ind_pres=operacao.indicador_presenca,
+        mod_frete=operacao.modalidade_frete,
+        forma_pagamento=operacao.forma_pagamento,
+        informacoes_complementares=operacao.informacoes_complementares,
+        responsavel_tecnico=responsavel_tecnico,
     )

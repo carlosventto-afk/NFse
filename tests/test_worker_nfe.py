@@ -61,10 +61,16 @@ async def _criar_emissao_nfe_pendente(
         certificado_valido_ate=datetime.now(timezone.utc) + timedelta(days=365),
         webhook_token_hash="x", titular_id=titular.id,
         inscricao_estadual="123456789", crt=1, uf="PA",
+        razao_social="Loja Teste Ltda", logradouro="Avenida Nazare", numero="100",
+        bairro="Nazare", cep="66035000",
     )
     db_session.add(empresa)
     await db_session.flush()
-    cliente = Cliente(empresa_id=empresa.id, cpf_cnpj="98765432100", nome="Cliente Teste", uf=cliente_uf)
+    cliente = Cliente(
+        empresa_id=empresa.id, cpf_cnpj="98765432100", nome="Cliente Teste", uf=cliente_uf,
+        logradouro="Rua das Flores", numero="10", bairro="Centro",
+        municipio_ibge={"PA": "1501402", "SP": "3550308"}.get(cliente_uf or ""),
+    )
     produto = Produto(
         empresa_id=empresa.id, codigo_interno="SKU1", descricao="Camiseta", ncm="61091000",
         cfop_padrao="5102", unidade="UN", csosn_icms="102", valor_unitario_padrao=Decimal("10.00"),

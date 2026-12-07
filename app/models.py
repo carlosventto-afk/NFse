@@ -154,6 +154,15 @@ class Empresa(Base):
     inscricao_estadual: Mapped[str | None] = mapped_column(String(20), nullable=True)
     crt: Mapped[int | None] = mapped_column(nullable=True)
     uf: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    # Emitente da NF-e (grupo emit): nome fantasia e telefone sao opcionais no
+    # leiaute; o nome do municipio (xMun) sai da tabela do IBGE pelo
+    # municipio_ibge, sem coluna propria.
+    nome_fantasia: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    telefone: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    # Aliquota (%) de credito de ICMS do Simples Nacional (pCredSN), exigida
+    # no item com CSOSN 101. Vem da faixa de faturamento da empresa (o
+    # contador informa); sem ela, CSOSN 101 e recusado na montagem.
+    aliquota_credito_sn: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     # Provedor usado para TODAS as operacoes fiscais desta empresa (emissao,
     # cancelamento, consulta, PDF) -- "spedy" exige spedy_empresa_id e
     # spedy_api_key_cifrada preenchidos (provisionamento em PUT /empresas/mim).
@@ -379,6 +388,21 @@ class Produto(Base):
     descricao_anp: Mapped[str | None] = mapped_column(String(95), nullable=True)
     percentual_biodiesel: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     aliquota_ad_rem_icms: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    # Origem da mercadoria (orig, tabela A do ICMS): 0 nacional, 1/2
+    # estrangeira (importacao direta / adquirida no mercado interno), 3-8 demais.
+    origem: Mapped[int] = mapped_column(default=0, server_default="0", nullable=False)
+    # GTIN/EAN (codigo de barras). Sem ele a NF-e leva "SEM GTIN".
+    gtin: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    # Aliquota interna do ICMS (%) usada na venda dentro do estado com CST
+    # 00/90 ou CSOSN 900 (pICMS). Venda interestadual usa a alíquota
+    # interestadual, nao esta.
+    aliquota_icms: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    # PIS/COFINS: CST da tabela da Receita e aliquota (%). Nulos = padrao do
+    # Simples Nacional (CST 49 sem valor); no Regime Normal sao exigidos.
+    cst_pis: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    aliquota_pis: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    cst_cofins: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    aliquota_cofins: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     ativo: Mapped[bool] = mapped_column(default=True, nullable=False)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
 
@@ -409,8 +433,8 @@ class EmissaoNfe(Base):
     tentativas_reemissao: Mapped[int] = mapped_column(default=0, server_default="0", nullable=False)
     proxima_tentativa_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Justificativa (xJust, 15-255 caracteres) do pedido de cancelamento --
-    # gravada por POST /emissoes-nfe/{id}/cancelar; o envio do evento a SEFAZ
-    # (nfe_core.evento) ainda nao existe, a linha fica em cancelamento_pendente.
+    # gravada por POST /emissoes-nfe/{id}/cancelar; o worker envia o evento a
+    # SEFAZ (processar_um_cancelamento_pendente_nfe).
     justificativa_cancelamento: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Ambiente (homologacao/producao) para o qual a chave/xml_nfe desta linha
     # foram montados e enviados -- mesmo papel de Emissao.ambiente (NFS-e).
@@ -423,6 +447,25 @@ class EmissaoNfe(Base):
     # homologacao, que responde 217 e dispara reenvio no lugar errado). Nulo
     # so enquanto a linha nunca foi montada (chave_acesso tambem nula).
     ambiente: Mapped[AmbienteEnum | None] = mapped_column(String(20), nullable=True)
+    # Dados da operacao escolhidos na emissao (ide/transp/pag/infAdic).
+    natureza_operacao: Mapped[str] = mapped_column(
+        String(60), default="VENDA DE MERCADORIA", server_default="VENDA DE MERCADORIA", nullable=False,
+    )
+    # indPres: 1 presencial, 2 internet, 3 teleatendimento, 5 presencial fora
+    # do estabelecimento, 9 outros (nao presencial).
+    indicador_presenca: Mapped[int] = mapped_column(default=9, server_default="9", nullable=False)
+    # modFrete: 0 por conta do emitente, 1 do destinatario, 2 terceiros, 9 sem frete.
+    modalidade_frete: Mapped[int] = mapped_column(default=9, server_default="9", nullable=False)
+    # tPag (meio de pagamento): 01 dinheiro, 03 credito, 04 debito, 15 boleto, 17 PIX, 99 outros.
+    forma_pagamento: Mapped[str] = mapped_column(String(2), default="17", server_default="17", nullable=False)
+    informacoes_complementares: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Quando a SEFAZ autorizou -- o cancelamento tem prazo contado daqui.
+    autorizada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Cancelamento homologado: protocolo do evento e o procEventoNFe (evento
+    # assinado + retorno da SEFAZ), que e o comprovante a guardar.
+    protocolo_cancelamento: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    xml_cancelamento: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    cancelada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ItemEmissaoNfe(Base):

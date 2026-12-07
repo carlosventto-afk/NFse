@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.dps_builder import DadosEmissao, montar_dps_data
-from app.adapters.nfe_builder import ItemPedido, montar_nfe_data
+from app.adapters.nfe_builder import DadosOperacao, ItemPedido, montar_nfe_data
 from app.adapters.spedy_client import SpedyClient, SpedyError
 from app.adapters.spedy_payload import montar_payload_spedy
 from app.adapters.spedy_resposta import chave_acesso_de, interpretar_status_cancelamento, interpretar_status_emissao
@@ -21,6 +21,7 @@ from app.models import (
 from nfe_core import (
     NFE_NS, SefazClient, build_nfe_xml, eh_autorizado, eh_denegado, montar_proc, nao_encontrada, sign_nfe,
 )
+from nfe_core.nfe import ResponsavelTecnico, validar_nfe
 from nfe_core import AmbienteEnum as AmbienteNfe
 from nfse_core import (
     CertificateError,
@@ -646,6 +647,16 @@ def _certificado_da_empresa(empresa: Empresa, settings: Settings) -> tuple[str, 
     return pfx_base64, senha
 
 
+def _responsavel_tecnico(settings: Settings) -> ResponsavelTecnico | None:
+    campos = (
+        settings.nfe_resp_tec_cnpj, settings.nfe_resp_tec_contato,
+        settings.nfe_resp_tec_email, settings.nfe_resp_tec_fone,
+    )
+    if not all(c.strip() for c in campos):
+        return None
+    return ResponsavelTecnico(*campos)
+
+
 def _detalhe_certificado(exc: Exception) -> str:
     return str(exc) or (
         "certificado cifrado desta empresa nao pode ser decifrado com a "
@@ -689,8 +700,21 @@ async def _montar_e_assinar_nfe(
     nfe_data = montar_nfe_data(
         empresa, cliente, emissao.serie, emissao.numero, produtos_por_id, itens,
         dh_emi=emissao.criado_em, ambiente=ambiente,
+        operacao=DadosOperacao(
+            natureza_operacao=emissao.natureza_operacao,
+            indicador_presenca=emissao.indicador_presenca,
+            modalidade_frete=emissao.modalidade_frete,
+            forma_pagamento=emissao.forma_pagamento,
+            informacoes_complementares=emissao.informacoes_complementares,
+        ),
+        responsavel_tecnico=_responsavel_tecnico(settings),
     )
     assinado = sign_nfe(build_nfe_xml(nfe_data), pfx_base64, senha)
+    erros_schema = validar_nfe(assinado)
+    if erros_schema:
+        # Mesmo teste da SEFAZ (rejeicao 225), feito antes de gastar o envio:
+        # sai como recusa desta linha, com o campo, sem falar com a SEFAZ.
+        raise ValueError("XML fora do schema oficial da NF-e: " + "; ".join(erros_schema[:5]))
     inf = etree.fromstring(assinado).find(f"{{{NFE_NS}}}infNFe")
     return inf.get("Id")[len("NFe"):], assinado
 
@@ -881,6 +905,7 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
     if eh_autorizado(resposta.c_stat):
         emissao.status = StatusEmissao.autorizada
         emissao.protocolo_autorizacao = resposta.protocolo
+        emissao.autorizada_em = emissao.autorizada_em or datetime.now(timezone.utc)
         if resposta.prot_nfe and emissao.xml_nfe and etree.fromstring(emissao.xml_nfe).tag == f"{{{NFE_NS}}}NFe":
             # XML de distribuicao (nfeProc = NF-e assinada + protocolo): e o
             # que o destinatario precisa receber e o que vale como documento.

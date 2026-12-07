@@ -16,13 +16,19 @@ def _empresa(crt: int = 3, uf: str = "PA") -> Empresa:
         certificado_pfx_cifrado="x", certificado_senha_cifrada="x",
         certificado_valido_ate=datetime.now(timezone.utc), webhook_token_hash="x",
         inscricao_estadual="123456789", crt=crt, uf=uf,
+        razao_social="Loja Teste Ltda", logradouro="Avenida Nazare", numero="100", bairro="Nazare",
+        cep="66035000",
     )
+
+
+_MUNICIPIO_POR_UF = {"PA": "1501402", "SP": "3550308", "RJ": "3304557", "MG": "3106200", "BA": "2927408"}
 
 
 def _cliente(uf: str = "PA", inscricao_estadual: str | None = None) -> Cliente:
     return Cliente(
         empresa_id=uuid.uuid4(), cpf_cnpj="98765432100", nome="Cliente Teste", uf=uf,
-        inscricao_estadual=inscricao_estadual,
+        inscricao_estadual=inscricao_estadual, logradouro="Rua das Flores", numero="10", bairro="Centro",
+        municipio_ibge=_MUNICIPIO_POR_UF.get(uf),
     )
 
 
@@ -35,7 +41,7 @@ def _produto(
         id=uuid.uuid4(), empresa_id=uuid.uuid4(), codigo_interno="SKU1",
         descricao="Produto Teste", ncm="12345678", cfop_padrao="5102", unidade="UN",
         cst_icms=cst_icms, csosn_icms=csosn_icms, valor_unitario_padrao=Decimal("10.00"),
-        eh_substituicao_tributaria=eh_substituicao_tributaria,
+        eh_substituicao_tributaria=eh_substituicao_tributaria, cst_pis="07", cst_cofins="07",
     )
 
 
@@ -309,3 +315,87 @@ def test_monta_nfe_data_monofasico_interestadual_para_nao_contribuinte_nao_exige
     item = _montar_um_item(_produto_combustivel(), cli=_cliente(uf="SP"))
     assert item.valor_icms_uf_destino is None
     assert item.valor_icms_mono is not None
+
+
+def _montar(empresa_, cliente_, produto, **kwargs):
+    return montar_nfe_data(
+        empresa_, cliente_, "1", 1, {produto.id: produto},
+        [ItemPedido(produto_id=produto.id, quantidade=Decimal("2"), valor_unitario_override=None)], **kwargs,
+    )
+
+
+def test_endereco_vem_do_cadastro_com_nome_do_municipio_pela_tabela_do_ibge():
+    data = _montar(_empresa(), _cliente(), _produto())
+    assert data.emit_razao_social == "Loja Teste Ltda"
+    assert (data.emit_endereco.nome_municipio, data.emit_endereco.uf) == ("Belém", "PA")
+    assert data.dest_endereco.logradouro == "Rua das Flores"
+
+
+def test_cliente_sem_endereco_completo_diz_o_que_falta_e_onde():
+    cliente_ = _cliente()
+    cliente_.bairro = None
+    with pytest.raises(ValueError, match="falta bairro.*cliente 'Cliente Teste'"):
+        _montar(_empresa(), cliente_, _produto())
+
+
+def test_municipio_inexistente_recusa():
+    cliente_ = _cliente()
+    cliente_.municipio_ibge = "9999999"
+    with pytest.raises(ValueError, match="não existe"):
+        _montar(_empresa(), cliente_, _produto())
+
+
+def test_empresa_sem_inscricao_estadual_recusa():
+    empresa_ = _empresa()
+    empresa_.inscricao_estadual = ""
+    with pytest.raises(ValueError, match="inscrição estadual"):
+        _montar(empresa_, _cliente(), _produto())
+
+
+def test_regime_normal_sem_pis_cofins_cadastrado_recusa():
+    produto = _produto(cst_icms="00")
+    produto.cst_pis = None
+    with pytest.raises(ValueError, match="CST de PIS"):
+        _montar(_empresa(crt=3), _cliente(), produto)
+
+
+def test_simples_sem_pis_cofins_cadastrado_usa_cst_49_sem_valor():
+    produto = _produto(cst_icms=None, csosn_icms="102")
+    produto.cst_pis = produto.cst_cofins = None
+    item = _montar(_empresa(crt=1), _cliente(), produto).itens[0]
+    assert (item.cst_pis, item.valor_pis, item.cst_cofins) == ("49", Decimal("0.00"), "49")
+
+
+def test_regime_normal_calcula_pis_e_cofins_pela_aliquota_do_produto():
+    produto = _produto(cst_icms="00")
+    produto.cst_pis, produto.aliquota_pis = "01", Decimal("1.65")
+    produto.cst_cofins, produto.aliquota_cofins = "01", Decimal("7.60")
+    item = _montar(_empresa(crt=3), _cliente(), produto).itens[0]
+    assert (item.valor_pis, item.valor_cofins) == (Decimal("0.33"), Decimal("1.52"))
+
+
+def test_venda_interna_usa_a_aliquota_de_icms_do_produto():
+    produto = _produto(cst_icms="00")
+    produto.aliquota_icms = Decimal("19")
+    item = _montar(_empresa(crt=3), _cliente(), produto).itens[0]
+    assert (item.aliquota_icms, item.valor_icms) == (Decimal("19"), Decimal("3.80"))
+
+
+def test_csosn_101_calcula_o_credito_pela_aliquota_da_empresa():
+    empresa_ = _empresa(crt=1)
+    empresa_.aliquota_credito_sn = Decimal("2.56")
+    item = _montar(empresa_, _cliente(), _produto(cst_icms=None, csosn_icms="101")).itens[0]
+    assert (item.aliquota_credito_sn, item.valor_credito_sn) == (Decimal("2.56"), Decimal("0.51"))
+
+
+def test_dados_da_operacao_e_origem_do_produto_vao_para_a_nota():
+    from app.adapters.nfe_builder import DadosOperacao
+    produto = _produto()
+    produto.origem, produto.gtin = 2, "7891234567895"
+    data = _montar(_empresa(), _cliente(), produto, operacao=DadosOperacao(
+        natureza_operacao="VENDA A PRAZO", indicador_presenca=1, modalidade_frete=0,
+        forma_pagamento="15", informacoes_complementares="Pedido 9",
+    ))
+    assert (data.nat_op, data.ind_pres, data.mod_frete, data.forma_pagamento) == ("VENDA A PRAZO", 1, 0, "15")
+    assert data.informacoes_complementares == "Pedido 9"
+    assert (data.itens[0].origem, data.itens[0].gtin) == (2, "7891234567895")

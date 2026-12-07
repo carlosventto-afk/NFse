@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     app_base_url: str = "https://nfse.gestaotecnologia.com"
     spedy_api_key_master_homologacao: str = ""
     spedy_api_key_master_producao: str = ""
+    # Responsavel tecnico pelo sistema emissor (grupo infRespTec da NF-e): a
+    # empresa que desenvolve este sistema, nao a cliente. So vai no XML com
+    # os quatro preenchidos; algumas UFs rejeitam a NF-e sem ele.
+    nfe_resp_tec_cnpj: str = ""
+    nfe_resp_tec_contato: str = ""
+    nfe_resp_tec_email: str = ""
+    nfe_resp_tec_fone: str = ""
 
 
 @lru_cache

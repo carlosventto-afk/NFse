@@ -110,6 +110,13 @@ class ItemIcmsCalculado:
     valor_icms_uf_remetente: Decimal | None
     valor_icms_uf_destino: Decimal | None
     valor_fcp: Decimal | None
+    # Alíquotas que o XML exige junto dos valores: pICMS do grupo ICMS e, na
+    # partilha (ICMSUFDest), pICMSInter e pICMSUFDest. `aliquota_icms` é None
+    # quando o valor do ICMS não pôde ser calculado (operação interna sem
+    # alíquota informada).
+    aliquota_icms: Decimal | None = None
+    aliquota_interestadual: Decimal | None = None
+    aliquota_interna_destino: Decimal | None = None
 
 
 def _arredondar(valor: Decimal) -> Decimal:
@@ -167,6 +174,7 @@ def calcular_icms_item(
             valor_icms_uf_remetente=None,
             valor_icms_uf_destino=None,
             valor_fcp=None,
+            aliquota_icms=aliquota_interna_destino,
         )
 
     aliquota_interestadual = _aliquota_interestadual(uf_emitente, uf_destino)
@@ -180,6 +188,7 @@ def calcular_icms_item(
             valor_icms_uf_remetente=None,
             valor_icms_uf_destino=None,
             valor_fcp=None,
+            aliquota_icms=aliquota_interestadual,
         )
 
     if aliquota_interna_destino is None:
@@ -201,4 +210,7 @@ def calcular_icms_item(
         valor_icms_uf_remetente=_arredondar(Decimal("0")),
         valor_icms_uf_destino=valor_icms_uf_destino,
         valor_fcp=_arredondar(Decimal("0")),
+        aliquota_icms=aliquota_interestadual,
+        aliquota_interestadual=aliquota_interestadual,
+        aliquota_interna_destino=aliquota_interna_destino,
     )
