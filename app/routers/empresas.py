@@ -151,6 +151,20 @@ async def obter_minha_empresa(
     return await session.get(Empresa, contexto.empresa_id)
 
 
+def _decimal_opcional(valor: str, campo: str, maximo: Decimal) -> Decimal | None:
+    """Campo numerico de formulario: vazio limpa; aceita virgula decimal."""
+    texto = valor.strip().replace(",", ".")
+    if not texto:
+        return None
+    try:
+        numero = Decimal(texto)
+    except InvalidOperation:
+        raise HTTPException(status_code=422, detail=f"{campo} deve ser um numero (ex.: 2.56)")
+    if not Decimal("0") <= numero <= maximo:
+        raise HTTPException(status_code=422, detail=f"{campo} deve estar entre 0 e {maximo}")
+    return numero
+
+
 @router.put("/mim", response_model=EmpresaDetalheOut)
 async def editar_minha_empresa(
     cnpj: str = Form(...),
@@ -182,6 +196,9 @@ async def editar_minha_empresa(
     uf: str | None = Form(None),
     crt: int | None = Form(None),
     inscricao_estadual: str | None = Form(None),
+    nome_fantasia: str | None = Form(None),
+    telefone: str | None = Form(None),
+    aliquota_credito_sn: str | None = Form(None),
     contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
     session: AsyncSession = Depends(get_db),
 ) -> Empresa:
@@ -305,6 +322,12 @@ async def editar_minha_empresa(
         empresa.crt = crt
     if inscricao_estadual is not None:
         empresa.inscricao_estadual = inscricao_estadual.strip() or None
+    if nome_fantasia is not None:
+        empresa.nome_fantasia = nome_fantasia.strip()[:60] or None
+    if telefone is not None:
+        empresa.telefone = "".join(filter(str.isdigit, telefone))[:14] or None
+    if aliquota_credito_sn is not None:
+        empresa.aliquota_credito_sn = _decimal_opcional(aliquota_credito_sn, "aliquota_credito_sn", maximo=Decimal("100"))
 
     # Reprovisiona do zero quando o ambiente muda numa empresa ja provisionada
     # na Spedy: homologacao e producao sao contas/chaves mestras separadas la

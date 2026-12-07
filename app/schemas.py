@@ -259,6 +259,9 @@ class EmpresaDetalheOut(BaseModel):
     uf: str | None
     crt: int | None
     inscricao_estadual: str | None
+    nome_fantasia: str | None = None
+    telefone: str | None = None
+    aliquota_credito_sn: Decimal | None = None
 
     model_config = {"from_attributes": True}
 
@@ -383,6 +386,18 @@ class ProdutoCriarIn(BaseModel):
         default=None, ge=0, le=100, max_digits=5, decimal_places=2,
     )
     aliquota_ad_rem_icms: Decimal | None = Field(default=None, max_digits=14, decimal_places=4)
+    origem: int = Field(default=0, ge=0, le=8)
+    gtin: str | None = Field(default=None, pattern=r"^(\d{8}|\d{12,14})$")
+    aliquota_icms: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
+    cst_pis: str | None = Field(default=None, pattern=r"^\d{2}$")
+    aliquota_pis: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
+    cst_cofins: str | None = Field(default=None, pattern=r"^\d{2}$")
+    aliquota_cofins: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
+
+    @field_validator("gtin", "cst_pis", "cst_cofins", mode="before")
+    @classmethod
+    def vazio_vira_nulo(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
 
     @field_validator("aliquota_ad_rem_icms")
     @classmethod
@@ -432,9 +447,51 @@ class ItemEmissaoNfeIn(BaseModel):
         return v
 
 
+FORMAS_PAGAMENTO_NFE = {
+    "01": "Dinheiro", "02": "Cheque", "03": "Cartão de crédito", "04": "Cartão de débito",
+    "05": "Crédito loja", "10": "Vale alimentação", "11": "Vale refeição", "12": "Vale presente",
+    "13": "Vale combustível", "15": "Boleto bancário", "16": "Depósito bancário", "17": "PIX",
+    "18": "Transferência bancária", "19": "Programa de fidelidade", "99": "Outros",
+}
+
+
 class EmissaoNfeIn(BaseModel):
     cliente_id: uuid.UUID
     itens: list[ItemEmissaoNfeIn] = Field(min_length=1)
+    natureza_operacao: str = Field(default="VENDA DE MERCADORIA", min_length=1, max_length=60)
+    indicador_presenca: int = Field(default=9)
+    modalidade_frete: int = Field(default=9)
+    forma_pagamento: str = Field(default="17")
+    informacoes_complementares: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("indicador_presenca")
+    @classmethod
+    def presenca_valida(cls, v: int) -> int:
+        if v not in (1, 2, 3, 5, 9):
+            raise ValueError("indicador_presenca deve ser 1, 2, 3, 5 ou 9")
+        return v
+
+    @field_validator("modalidade_frete")
+    @classmethod
+    def frete_valido(cls, v: int) -> int:
+        if v not in (0, 1, 2, 3, 4, 9):
+            raise ValueError("modalidade_frete deve ser 0, 1, 2, 3, 4 ou 9")
+        return v
+
+    @field_validator("forma_pagamento")
+    @classmethod
+    def pagamento_valido(cls, v: str) -> str:
+        if v not in FORMAS_PAGAMENTO_NFE:
+            raise ValueError("forma_pagamento fora da tabela de meios de pagamento")
+        return v
+
+
+class StatusSefazOut(BaseModel):
+    em_operacao: bool
+    ambiente: str
+    autorizador: str
+    codigo: str | None = None
+    mensagem: str
 
 
 class CancelarEmissaoNfeIn(BaseModel):
@@ -478,6 +535,15 @@ class EmissaoNfeOut(BaseModel):
     proxima_tentativa_em: datetime | None
     justificativa_cancelamento: str | None
     criado_em: datetime
+    ambiente: str | None = None
+    natureza_operacao: str = "VENDA DE MERCADORIA"
+    indicador_presenca: int = 9
+    modalidade_frete: int = 9
+    forma_pagamento: str = "17"
+    informacoes_complementares: str | None = None
+    autorizada_em: datetime | None = None
+    protocolo_cancelamento: str | None = None
+    cancelada_em: datetime | None = None
     # EmissaoNfe nao tem relationship ORM com os itens (ver app/worker.py) --
     # o router preenche este campo explicitamente.
     itens: list[ItemEmissaoNfeOut] = []
@@ -500,6 +566,13 @@ class ProdutoOut(BaseModel):
     descricao_anp: str | None
     percentual_biodiesel: Decimal | None
     aliquota_ad_rem_icms: Decimal | None
+    origem: int = 0
+    gtin: str | None = None
+    aliquota_icms: Decimal | None = None
+    cst_pis: str | None = None
+    aliquota_pis: Decimal | None = None
+    cst_cofins: str | None = None
+    aliquota_cofins: Decimal | None = None
     ativo: bool
 
     model_config = {"from_attributes": True}

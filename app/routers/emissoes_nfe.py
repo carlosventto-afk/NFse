@@ -9,19 +9,27 @@ worker; `aguardando_emissao` (rascunho que o worker ignora) nao e usado aqui.
 import uuid
 from collections import defaultdict
 
+from cryptography.fernet import InvalidToken
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.nfe_builder import _arredondar
+from app.config import get_settings
+from app.crypto import decifrar
 from app.danfe_nfe import gerar_danfe_fallback
 from app.db import get_db
 from app.models import Cliente, EmissaoNfe, Empresa, ItemEmissaoNfe, Produto, StatusEmissao
 from app.numeracao import reservar_proximo_numero_nfe
 from app.schemas import (
-    VALOR_MAXIMO, CancelarEmissaoNfeIn, EmissaoNfeIn, EmissaoNfeOut, ItemEmissaoNfeOut,
+    VALOR_MAXIMO, CancelarEmissaoNfeIn, EmissaoNfeIn, EmissaoNfeOut, ItemEmissaoNfeOut, StatusSefazOut,
 )
 from app.security import ContextoAutenticado, exigir_admin_empresa, get_empresa_ativa
+from nfe_core import AmbienteEnum as AmbienteNfe
+from nfe_core import SefazClient
+from nfe_core.webservices import CODIGO_UF, autorizador_da_uf
+from nfse_core import CertificateError
 
 router = APIRouter(prefix="/emissoes-nfe", tags=["emissoes-nfe"])
 
@@ -54,6 +62,40 @@ async def _serializar(session: AsyncSession, emissoes: list[EmissaoNfe]) -> list
         out.itens = [ItemEmissaoNfeOut.model_validate(i) for i in itens_por_emissao[emissao.id]]
         saida.append(out)
     return saida
+
+
+@router.get("/sefaz/status", response_model=StatusSefazOut)
+async def testar_conexao_sefaz(
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
+    session: AsyncSession = Depends(get_db),
+) -> StatusSefazOut:
+    """Consulta o status do serviço de NF-e na SEFAZ da empresa, no ambiente
+    atual, com o certificado dela. Não emite nada: confirma certificado,
+    cadeia TLS e endereço antes da primeira nota."""
+    empresa = await session.get(Empresa, contexto.empresa_id)
+    uf = (empresa.uf or "").strip().upper()
+    if uf not in CODIGO_UF:
+        raise HTTPException(status_code=422, detail="Preencha a UF da empresa (dados da NF-e) antes de testar")
+    ambiente = AmbienteNfe(empresa.ambiente)
+    base = dict(ambiente=ambiente.value, autorizador=autorizador_da_uf(uf))
+    settings = get_settings()
+    try:
+        pfx = decifrar(empresa.certificado_pfx_cifrado, settings.fernet_key)
+        senha = (
+            decifrar(empresa.certificado_senha_cifrada, settings.fernet_key)
+            if empresa.certificado_senha_cifrada else None
+        )
+        cliente = SefazClient(pfx, senha)
+    except (CertificateError, InvalidToken, ValueError) as exc:
+        return StatusSefazOut(**base, em_operacao=False, mensagem=f"Certificado inutilizável: {exc or 'recadastre o certificado'}")
+    try:
+        resposta = await cliente.status_servico(uf, ambiente, c_uf=CODIGO_UF[uf])
+    except Exception as exc:
+        return StatusSefazOut(**base, em_operacao=False, mensagem=f"Sem resposta da SEFAZ: {exc}")
+    return StatusSefazOut(
+        **base, em_operacao=resposta.em_operacao, codigo=resposta.c_stat,
+        mensagem=resposta.x_motivo or "SEFAZ não informou o motivo",
+    )
 
 
 @router.post("", response_model=EmissaoNfeOut, status_code=201)
@@ -121,6 +163,11 @@ async def criar_emissao_nfe(
         serie=serie,
         numero=numero,
         status=StatusEmissao.pendente,
+        natureza_operacao=dados.natureza_operacao.strip().upper(),
+        indicador_presenca=dados.indicador_presenca,
+        modalidade_frete=dados.modalidade_frete,
+        forma_pagamento=dados.forma_pagamento,
+        informacoes_complementares=(dados.informacoes_complementares or "").strip() or None,
     )
     session.add(emissao)
     await session.flush()
@@ -200,16 +247,36 @@ async def cancelar_emissao_nfe(
     session: AsyncSession = Depends(get_db),
 ) -> EmissaoNfeOut:
     emissao = await _obter_emissao_da_empresa(session, emissao_id, contexto.empresa_id)
-    if emissao.status != StatusEmissao.autorizada:
+    # erro_cancelamento: um pedido anterior falhou e a nota continua
+    # autorizada na SEFAZ -- pode pedir de novo.
+    if emissao.status not in (StatusEmissao.autorizada, StatusEmissao.erro_cancelamento):
         raise HTTPException(
             status_code=409,
             detail=f"So e possivel cancelar uma NF-e autorizada (status atual: {emissao.status})",
         )
-    # So registra o pedido: o envio do evento de cancelamento a SEFAZ
-    # (nfe_core.evento.build_evento_cancelamento_nfe_xml) ainda nao tem
-    # worker -- a linha fica em cancelamento_pendente ate isso existir.
+    # So registra o pedido; o worker (processar_um_cancelamento_pendente_nfe)
+    # monta, assina e envia o evento 110111 a SEFAZ.
     emissao.status = StatusEmissao.cancelamento_pendente
     emissao.justificativa_cancelamento = dados.justificativa
+    emissao.erros = None
     await session.commit()
     await session.refresh(emissao)
     return (await _serializar(session, [emissao]))[0]
+
+
+@router.get("/{emissao_id}/xml-cancelamento")
+async def baixar_xml_cancelamento_nfe(
+    emissao_id: uuid.UUID,
+    contexto: ContextoAutenticado = Depends(get_empresa_ativa),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    """procEventoNFe do cancelamento: o comprovante a guardar junto da nota."""
+    emissao = await _obter_emissao_da_empresa(session, emissao_id, contexto.empresa_id)
+    if emissao.xml_cancelamento is None:
+        raise HTTPException(status_code=404, detail="Esta NF-e nao tem cancelamento homologado")
+    return Response(
+        content=emissao.xml_cancelamento, media_type="application/xml",
+        headers={
+            "Content-Disposition": f'attachment; filename="NFe_{emissao.serie}_{emissao.numero}_cancelamento.xml"',
+        },
+    )

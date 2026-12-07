@@ -399,3 +399,10 @@ def test_dados_da_operacao_e_origem_do_produto_vao_para_a_nota():
     assert (data.nat_op, data.ind_pres, data.mod_frete, data.forma_pagamento) == ("VENDA A PRAZO", 1, 0, "15")
     assert data.informacoes_complementares == "Pedido 9"
     assert (data.itens[0].origem, data.itens[0].gtin) == (2, "7891234567895")
+
+
+def test_uf_que_nao_bate_com_o_municipio_recusa():
+    cliente_ = _cliente(uf="SP")
+    cliente_.municipio_ibge = "1501402"  # Belém/PA
+    with pytest.raises(ValueError, match="não bate com o município Belém/PA"):
+        _montar(_empresa(), cliente_, _produto())

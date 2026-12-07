@@ -83,6 +83,12 @@ def _endereco(dono: str, registro: Empresa | Cliente, telefone: str | None) -> E
             f"código IBGE do município do {dono} não existe: '{registro.municipio_ibge}' -- corrija {local}"
         )
     nome_municipio, uf_municipio = achado
+    uf_cadastro = (registro.uf or "").strip().upper()
+    if uf_cadastro != uf_municipio:
+        raise ValueError(
+            f"UF do {dono} ('{uf_cadastro or 'vazia'}') não bate com o município {nome_municipio}/{uf_municipio} "
+            f"-- corrija {local}"
+        )
     return EnderecoNfe(
         logradouro=registro.logradouro, numero=registro.numero, bairro=registro.bairro,
         complemento=registro.complemento, codigo_municipio=registro.municipio_ibge,

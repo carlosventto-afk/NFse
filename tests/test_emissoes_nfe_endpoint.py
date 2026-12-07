@@ -427,3 +427,118 @@ async def test_cancelar_emissao_de_outra_empresa_devolve_404(db_session):
     )
 
     assert resposta.status_code == 404
+
+
+# --- dados da operacao, nova tentativa de cancelamento, comprovante --------
+
+
+@pytest.mark.asyncio
+async def test_criar_emissao_grava_os_dados_da_operacao(db_session):
+    empresa, token = await criar_empresa_e_token(db_session)
+    cliente = await _criar_cliente(db_session, empresa)
+    produto = await _criar_produto(db_session, empresa, valor_unitario_padrao=Decimal("10"))
+
+    resposta = await _requisitar(
+        db_session, "POST", "/api/emissoes-nfe", token,
+        json={
+            "cliente_id": str(cliente.id), "itens": [{"produto_id": str(produto.id), "quantidade": "1"}],
+            "natureza_operacao": "venda a prazo", "indicador_presenca": 1, "modalidade_frete": 0,
+            "forma_pagamento": "15", "informacoes_complementares": "  Pedido 77  ",
+        },
+    )
+
+    assert resposta.status_code == 201, resposta.text
+    corpo = resposta.json()
+    assert (corpo["natureza_operacao"], corpo["indicador_presenca"]) == ("VENDA A PRAZO", 1)
+    assert (corpo["modalidade_frete"], corpo["forma_pagamento"]) == (0, "15")
+    assert corpo["informacoes_complementares"] == "Pedido 77"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("campo,valor", [("forma_pagamento", "42"), ("indicador_presenca", 4), ("modalidade_frete", 7)])
+async def test_criar_emissao_recusa_codigo_fora_da_tabela(db_session, campo, valor):
+    empresa, token = await criar_empresa_e_token(db_session)
+    cliente = await _criar_cliente(db_session, empresa)
+    produto = await _criar_produto(db_session, empresa, valor_unitario_padrao=Decimal("10"))
+
+    resposta = await _requisitar(
+        db_session, "POST", "/api/emissoes-nfe", token,
+        json={"cliente_id": str(cliente.id), "itens": [{"produto_id": str(produto.id), "quantidade": "1"}], campo: valor},
+    )
+
+    assert resposta.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_cancelamento_que_falhou_pode_ser_pedido_de_novo(db_session):
+    empresa, token = await criar_empresa_e_token(db_session, papel=PapelUsuario.admin)
+    cliente = await _criar_cliente(db_session, empresa)
+    emissao = await _criar_emissao(
+        db_session, empresa, cliente, status=StatusEmissao.erro_cancelamento, erros='[{"codigo":"TRANSPORTE"}]',
+    )
+
+    resposta = await _requisitar(
+        db_session, "POST", f"/api/emissoes-nfe/{emissao.id}/cancelar", token,
+        json={"justificativa": "Cliente desistiu da compra"},
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["status"] == "cancelamento_pendente"
+    assert resposta.json()["erros"] is None
+
+
+@pytest.mark.asyncio
+async def test_baixar_comprovante_de_cancelamento(db_session):
+    empresa, token = await criar_empresa_e_token(db_session)
+    cliente = await _criar_cliente(db_session, empresa)
+    emissao = await _criar_emissao(
+        db_session, empresa, cliente, status=StatusEmissao.cancelada, xml_cancelamento=b"<procEventoNFe/>",
+    )
+    sem_cancelamento = await _criar_emissao(db_session, empresa, cliente, numero=2, status=StatusEmissao.autorizada)
+
+    resposta = await _requisitar(db_session, "GET", f"/api/emissoes-nfe/{emissao.id}/xml-cancelamento", token)
+    assert resposta.status_code == 200
+    assert resposta.content == b"<procEventoNFe/>"
+    assert "cancelamento.xml" in resposta.headers["content-disposition"]
+
+    resposta = await _requisitar(db_session, "GET", f"/api/emissoes-nfe/{sem_cancelamento.id}/xml-cancelamento", token)
+    assert resposta.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_teste_de_conexao_sem_uf_pede_para_preencher(db_session):
+    empresa, token = await criar_empresa_e_token(db_session, papel=PapelUsuario.admin)
+    empresa.uf = None
+    await db_session.commit()
+
+    resposta = await _requisitar(db_session, "GET", "/api/emissoes-nfe/sefaz/status", token)
+
+    assert resposta.status_code == 422
+    assert "UF" in resposta.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_teste_de_conexao_devolve_o_status_da_sefaz(db_session, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from nfe_core import RespostaStatus
+
+    empresa, token = await criar_empresa_e_token(db_session, papel=PapelUsuario.admin)
+    empresa.uf = "PA"
+    await db_session.commit()
+    cliente_falso = MagicMock()
+    cliente_falso.status_servico = AsyncMock(return_value=RespostaStatus(
+        em_operacao=True, c_stat="107", x_motivo="Servico em Operacao",
+    ))
+    monkeypatch.setattr("app.routers.emissoes_nfe.SefazClient", lambda *a, **k: cliente_falso)
+    monkeypatch.setattr("app.routers.emissoes_nfe.decifrar", lambda valor, chave: "pfx")
+
+    resposta = await _requisitar(db_session, "GET", "/api/emissoes-nfe/sefaz/status", token)
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json() == {
+        "em_operacao": True, "ambiente": "homologacao", "autorizador": "SVRS",
+        "codigo": "107", "mensagem": "Servico em Operacao",
+    }
+    uf, ambiente = cliente_falso.status_servico.call_args.args
+    assert (uf, ambiente.value, cliente_falso.status_servico.call_args.kwargs["c_uf"]) == ("PA", "homologacao", "15")
