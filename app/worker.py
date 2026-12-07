@@ -21,6 +21,9 @@ from app.models import (
 from nfe_core import (
     NFE_NS, SefazClient, build_nfe_xml, eh_autorizado, eh_denegado, montar_proc, nao_encontrada, sign_nfe,
 )
+from nfe_core.evento import (
+    EventoCancelamentoNfeData, build_evento_cancelamento_nfe_xml, envelopar_evento, sign_evento_nfe,
+)
 from nfe_core.nfe import ResponsavelTecnico, validar_nfe
 from nfe_core import AmbienteEnum as AmbienteNfe
 from nfse_core import (
@@ -962,6 +965,110 @@ async def processar_reemissao_automatica_pendente_nfe(session: AsyncSession) -> 
     return True
 
 
+async def _marcar_erro_cancelamento_nfe(session: AsyncSession, emissao: EmissaoNfe, codigo: str, titulo: str) -> None:
+    """A NF-e continua AUTORIZADA na SEFAZ; o pedido de cancelamento falhou.
+    Fica em erro_cancelamento com o motivo, e o usuario pode pedir de novo."""
+    emissao.status = StatusEmissao.erro_cancelamento
+    emissao.erros = json.dumps([{"codigo": codigo, "titulo": titulo}], ensure_ascii=False)
+    await session.commit()
+
+
+async def processar_um_cancelamento_pendente_nfe(session: AsyncSession, settings: Settings | None = None) -> bool:
+    """Envia a SEFAZ o evento de cancelamento (110111) de UMA NF-e em
+    'cancelamento_pendente'. Retorna True se processou alguma linha.
+
+    Sem retentativa automatica: qualquer falha (certificado, transporte,
+    rejeicao do evento) vira erro_cancelamento com o motivo, e um novo pedido
+    pela tela recoloca a linha na fila. Repetir as cegas nao ajudaria -- as
+    rejeicoes de evento (prazo 501, justificativa, nota ja cancelada) nao se
+    resolvem sozinhas.
+
+    Evento ja registrado em tentativa anterior (resposta perdida no
+    transporte) volta como duplicidade (573): consulta a nota e, se a SEFAZ
+    diz que esta cancelada, registra o cancelamento."""
+    settings = settings or get_settings()
+    stmt = (
+        select(EmissaoNfe)
+        .where(EmissaoNfe.status == StatusEmissao.cancelamento_pendente)
+        .order_by(EmissaoNfe.criado_em)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    emissao = (await session.execute(stmt)).scalar_one_or_none()
+    if emissao is None:
+        return False
+
+    if not (emissao.chave_acesso and emissao.protocolo_autorizacao and emissao.ambiente):
+        await _marcar_erro_cancelamento_nfe(
+            session, emissao, "SEM_AUTORIZACAO",
+            "esta NF-e nao tem chave, protocolo de autorizacao ou ambiente gravados -- nao ha o que cancelar na SEFAZ",
+        )
+        return True
+
+    empresa = await session.get(Empresa, emissao.empresa_id)
+    ambiente = AmbienteNfe(AmbienteEnum(emissao.ambiente).value)
+    try:
+        pfx_base64, senha = _certificado_da_empresa(empresa, settings)
+        cliente_sefaz = SefazClient(pfx_base64, senha)
+        evento_assinado = sign_evento_nfe(
+            build_evento_cancelamento_nfe_xml(EventoCancelamentoNfeData(
+                chave_acesso=emissao.chave_acesso,
+                protocolo_autorizacao=emissao.protocolo_autorizacao,
+                justificativa=emissao.justificativa_cancelamento or "",
+                cnpj_autor=empresa.cnpj,
+                tp_amb=1 if ambiente == AmbienteNfe.producao else 2,
+            )),
+            pfx_base64, senha,
+        )
+    except (CertificateError, InvalidToken, ValueError) as exc:
+        await _marcar_erro_cancelamento_nfe(session, emissao, "CERTIFICADO_OU_DADOS", _detalhe_certificado(exc))
+        return True
+
+    try:
+        resposta = await cliente_sefaz.registrar_evento(
+            envelopar_evento(evento_assinado, str(int(datetime.now(timezone.utc).timestamp() * 1000))),
+            empresa.uf, ambiente,
+        )
+    except Exception as exc:
+        await _marcar_erro_cancelamento_nfe(
+            session, emissao, "TRANSPORTE",
+            f"nao foi possivel confirmar o cancelamento com a SEFAZ ({exc}); confira a nota antes de pedir de novo",
+        )
+        return True
+
+    if resposta.registrado:
+        emissao.status = StatusEmissao.cancelada
+        emissao.protocolo_cancelamento = resposta.protocolo
+        emissao.xml_cancelamento = montar_proc("procEventoNFe", evento_assinado, resposta.ret_evento, "1.00")
+        emissao.cancelada_em = datetime.now(timezone.utc)
+        emissao.erros = None
+        await session.commit()
+        return True
+
+    if resposta.c_stat == "573":
+        # Duplicidade de evento: um pedido anterior ja foi registrado. A
+        # consulta e a fonte de verdade sobre a nota estar cancelada.
+        try:
+            consulta = await cliente_sefaz.consultar_protocolo(emissao.chave_acesso, empresa.uf, ambiente)
+        except Exception as exc:
+            await _marcar_erro_cancelamento_nfe(
+                session, emissao, "CONSULTA_NFE", f"evento ja registrado, mas a consulta falhou: {exc}",
+            )
+            return True
+        if consulta.cancelada:
+            emissao.status = StatusEmissao.cancelada
+            emissao.cancelada_em = datetime.now(timezone.utc)
+            emissao.erros = None
+            await session.commit()
+            return True
+
+    logger.warning("cancelamento da NF-e %s recusado; resposta bruta: %s", emissao.id, resposta.bruta)
+    await _marcar_erro_cancelamento_nfe(
+        session, emissao, resposta.c_stat or "SEFAZ", resposta.x_motivo or "SEFAZ recusou o cancelamento",
+    )
+    return True
+
+
 async def loop_worker(session_factory: async_sessionmaker, intervalo_segundos: float = 5.0) -> None:
     while True:
         try:
@@ -979,6 +1086,8 @@ async def loop_worker(session_factory: async_sessionmaker, intervalo_segundos: f
                 processou_reemissao_automatica_nfe = await processar_reemissao_automatica_pendente_nfe(session)
             async with session_factory() as session:
                 processou_emissao_nfe = await processar_uma_pendente_nfe(session)
+            async with session_factory() as session:
+                processou_cancelamento_nfe = await processar_um_cancelamento_pendente_nfe(session)
         except Exception:
             # Supervisao do loop, de proposito abrangente: o tratamento fino
             # (por tipo de erro, por linha) mora dentro de
@@ -994,10 +1103,11 @@ async def loop_worker(session_factory: async_sessionmaker, intervalo_segundos: f
             processou_confirmacao_cancel_spedy = False
             processou_reemissao_automatica_nfe = False
             processou_emissao_nfe = False
+            processou_cancelamento_nfe = False
         processou_algo = any([
             processou_reemissao_automatica, processou_emissao, processou_cancelamento,
             processou_confirmacao_spedy, processou_confirmacao_cancel_spedy,
-            processou_reemissao_automatica_nfe, processou_emissao_nfe,
+            processou_reemissao_automatica_nfe, processou_emissao_nfe, processou_cancelamento_nfe,
         ])
         if not processou_algo:
             await asyncio.sleep(intervalo_segundos)

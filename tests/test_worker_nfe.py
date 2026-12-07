@@ -673,7 +673,7 @@ async def test_loop_worker_processa_nfe_e_aplica_pacing(monkeypatch):
     for nome in (
         "processar_reemissao_automatica_pendente", "processar_uma_pendente",
         "processar_um_cancelamento_pendente", "processar_uma_aguardando_confirmacao_spedy",
-        "processar_um_cancelamento_aguardando_confirmacao_spedy",
+        "processar_um_cancelamento_aguardando_confirmacao_spedy", "processar_um_cancelamento_pendente_nfe",
     ):
         monkeypatch.setattr(worker, nome, _nada)
     monkeypatch.setattr(worker, "processar_reemissao_automatica_pendente_nfe", _reemissao_nfe)
