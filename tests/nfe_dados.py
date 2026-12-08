@@ -1,4 +1,4 @@
-﻿"""Fábricas de NfeData/NfeItemData completos e válidos para os testes de NF-e.
+"""Fábricas de NfeData/NfeItemData completos e válidos para os testes de NF-e.
 
 Cada teste sobrescreve só o que interessa (`nfe_data(dest_uf="SP", ...)`),
 partindo de uma nota que passa no schema oficial.

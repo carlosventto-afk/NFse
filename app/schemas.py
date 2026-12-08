@@ -393,11 +393,38 @@ class ProdutoCriarIn(BaseModel):
     aliquota_pis: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
     cst_cofins: str | None = Field(default=None, pattern=r"^\d{2}$")
     aliquota_cofins: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
+    # CEST com ou sem pontos (06.011.00 ou 0601100); gravado so com digitos.
+    cest: str | None = Field(default=None, pattern=r"^\d{7}$")
+    # Botijao P13: vendido em UN, tributado em KG, 13 kg por unidade.
+    unidade_tributavel: str | None = Field(default=None, max_length=6)
+    fator_unidade_tributavel: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=4)
 
-    @field_validator("gtin", "cst_pis", "cst_cofins", mode="before")
+    @field_validator("gtin", "cst_pis", "cst_cofins", "unidade_tributavel", mode="before")
     @classmethod
     def vazio_vira_nulo(cls, v):
         return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("cest", mode="before")
+    @classmethod
+    def cest_so_digitos(cls, v):
+        if isinstance(v, str):
+            v = v.replace(".", "").strip()
+            return v or None
+        return v
+
+    @field_validator("unidade_tributavel")
+    @classmethod
+    def unidade_tributavel_maiuscula(cls, v: str | None) -> str | None:
+        return v.strip().upper() if v else v
+
+    @model_validator(mode="after")
+    def unidade_e_fator_juntos(self) -> "ProdutoCriarIn":
+        if (self.unidade_tributavel is None) != (self.fator_unidade_tributavel is None):
+            raise ValueError(
+                "unidade_tributavel e fator_unidade_tributavel devem ser informados juntos "
+                "(ex.: KG e 13 para o botijao P13)"
+            )
+        return self
 
     @field_validator("aliquota_ad_rem_icms")
     @classmethod
@@ -573,6 +600,9 @@ class ProdutoOut(BaseModel):
     aliquota_pis: Decimal | None = None
     cst_cofins: str | None = None
     aliquota_cofins: Decimal | None = None
+    cest: str | None = None
+    unidade_tributavel: str | None = None
+    fator_unidade_tributavel: Decimal | None = None
     ativo: bool
 
     model_config = {"from_attributes": True}

@@ -403,6 +403,12 @@ class Produto(Base):
     aliquota_pis: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     cst_cofins: Mapped[str | None] = mapped_column(String(2), nullable=True)
     aliquota_cofins: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    # CEST (7 digitos): mercadoria sujeita a ST/antecipacao ou monofasico (GLP 0601100).
+    cest: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    # Unidade de tributacao diferente da de venda: botijao P13 vendido em UN e
+    # tributado em KG -> unidade_tributavel "KG", fator 13 (kg por unidade).
+    unidade_tributavel: Mapped[str | None] = mapped_column(String(6), nullable=True)
+    fator_unidade_tributavel: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
     ativo: Mapped[bool] = mapped_column(default=True, nullable=False)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
 

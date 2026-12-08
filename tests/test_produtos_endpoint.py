@@ -305,3 +305,49 @@ async def test_criar_produto_com_campos_anp_invalidos_devolve_422(db_session, ca
         assert resposta.status_code == 422
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_criar_botijao_com_cest_e_unidade_tributavel(db_session):
+    _empresa, token = await criar_empresa_e_token(db_session)
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resposta = await client.post(
+                "/api/produtos",
+                json={**_PRODUTO_BASE, "unidade": "UN", "ncm": "27111910", "cest": "06.011.00",
+                      "unidade_tributavel": "kg", "fator_unidade_tributavel": "13"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resposta.status_code == 201
+        corpo = resposta.json()
+        assert corpo["cest"] == "0601100"
+        assert corpo["unidade_tributavel"] == "KG"
+        assert Decimal(corpo["fator_unidade_tributavel"]) == Decimal("13")
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("campos_invalidos", [
+    {"cest": "060110"},
+    {"cest": "06011000"},
+    {"unidade_tributavel": "KG"},
+    {"fator_unidade_tributavel": "13"},
+    {"unidade_tributavel": "KG", "fator_unidade_tributavel": "0"},
+], ids=["cest_6_digitos", "cest_8_digitos", "unidade_sem_fator", "fator_sem_unidade", "fator_zero"])
+async def test_cest_ou_unidade_tributavel_invalidos_devolvem_422(db_session, campos_invalidos):
+    _empresa, token = await criar_empresa_e_token(db_session)
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resposta = await client.post(
+                "/api/produtos",
+                json={**_PRODUTO_BASE, **campos_invalidos},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resposta.status_code == 422
+    finally:
+        app.dependency_overrides.clear()

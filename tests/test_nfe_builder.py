@@ -286,6 +286,26 @@ def test_monta_nfe_data_monofasico_calcula_ad_rem_e_zera_icms_normal(cst):
     assert item.valor_fcp is None
 
 
+def test_botijao_tributado_em_kg_multiplica_pela_quantidade_por_unidade():
+    # 80 botijoes P13 = 1040 kg; ICMS monofasico = 1040 x R$ 1,47.
+    produto = _produto_combustivel(
+        unidade="UN", unidade_tributavel="KG", fator_unidade_tributavel=Decimal("13"),
+        aliquota_ad_rem_icms=Decimal("1.47"), cest="0601100",
+    )
+    item = _montar_um_item(produto, quantidade="80")
+    assert (item.unidade, item.quantidade) == ("UN", Decimal("80"))
+    assert (item.unidade_tributavel, item.quantidade_tributavel) == ("KG", Decimal("1040"))
+    assert item.valor_icms_mono == Decimal("1528.80")
+    assert item.cest == "0601100"
+
+
+def test_produto_sem_unidade_tributavel_nao_converte():
+    item = _montar_um_item(_produto_combustivel(), quantidade="10")
+    assert item.unidade_tributavel is None
+    assert item.quantidade_tributavel is None
+    assert item.cest is None
+
+
 def test_monta_nfe_data_simples_nacional_mantem_cst_monofasico():
     # Excecao da NT 2023.001: empresa do Simples que vende combustivel usa o
     # CST monofasico, nao o CSOSN.

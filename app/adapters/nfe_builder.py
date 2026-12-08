@@ -152,7 +152,20 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
         )
     valor_total = _arredondar(item.quantidade * valor_unitario)
 
+    # Botijao vendido em UN e tributado em KG: quantidade tributavel = quantidade x fator.
+    quantidade_tributavel = None
+    if produto.unidade_tributavel:
+        if not produto.fator_unidade_tributavel or produto.fator_unidade_tributavel <= 0:
+            raise ValueError(
+                f"produto '{produto.descricao}' tem unidade tributavel {produto.unidade_tributavel} "
+                "mas nao tem a quantidade por unidade de venda cadastrada"
+            )
+        quantidade_tributavel = (item.quantidade * produto.fator_unidade_tributavel).quantize(Decimal("0.0001"))
+
     campos_comb = dict(
+        cest=produto.cest,
+        unidade_tributavel=produto.unidade_tributavel or None,
+        quantidade_tributavel=quantidade_tributavel,
         codigo_anp=produto.codigo_anp,
         descricao_anp=produto.descricao_anp,
         percentual_biodiesel=produto.percentual_biodiesel,
@@ -190,7 +203,9 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
             valor_icms_uf_destino=None,
             valor_fcp=None,
             aliquota_ad_rem_icms=produto.aliquota_ad_rem_icms,
-            valor_icms_mono=_arredondar(item.quantidade * produto.aliquota_ad_rem_icms),
+            valor_icms_mono=_arredondar(
+                (quantidade_tributavel or item.quantidade) * produto.aliquota_ad_rem_icms
+            ),
             **campos_comb,
         )
 
