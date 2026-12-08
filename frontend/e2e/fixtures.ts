@@ -193,6 +193,9 @@ export const PRODUTOS = [
   aliquota_pis: null,
   cst_cofins: null,
   aliquota_cofins: null,
+  cest: codigo === "GAS-S10" ? "0601100" : null,
+  unidade_tributavel: codigo === "GAS-S10" ? "KG" : null,
+  fator_unidade_tributavel: codigo === "GAS-S10" ? "13.0000" : null,
   ativo: true,
 }));
 

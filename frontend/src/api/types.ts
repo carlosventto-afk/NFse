@@ -85,6 +85,10 @@ export interface Produto {
   aliquota_pis: string | null;
   cst_cofins: string | null;
   aliquota_cofins: string | null;
+  // CEST (7 dígitos) e unidade de tributação diferente da de venda (botijão: vendido em UN, tributado em KG).
+  cest: string | null;
+  unidade_tributavel: string | null;
+  fator_unidade_tributavel: string | null;
   ativo: boolean;
 }
 

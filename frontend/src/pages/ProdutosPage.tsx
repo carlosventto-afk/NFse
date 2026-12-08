@@ -22,6 +22,7 @@ const VAZIO: ProdutoForm = {
   cst_icms: "", csosn_icms: "", valor_unitario_padrao: "", eh_substituicao_tributaria: false,
   codigo_anp: null, descricao_anp: null, percentual_biodiesel: null, aliquota_ad_rem_icms: null,
   origem: 0, gtin: "", aliquota_icms: "", cst_pis: "", aliquota_pis: "", cst_cofins: "", aliquota_cofins: "",
+  cest: "", unidade_tributavel: "", fator_unidade_tributavel: "",
 };
 
 function normalizar(dados: ProdutoForm): ProdutoForm {
@@ -40,6 +41,9 @@ function normalizar(dados: ProdutoForm): ProdutoForm {
     aliquota_pis: dados.aliquota_pis?.toString().trim().replace(",", ".") || null,
     cst_cofins: dados.cst_cofins?.trim() || null,
     aliquota_cofins: dados.aliquota_cofins?.toString().trim().replace(",", ".") || null,
+    cest: dados.cest?.replace(/\D/g, "") || null,
+    unidade_tributavel: dados.unidade_tributavel?.trim().toUpperCase() || null,
+    fator_unidade_tributavel: dados.fator_unidade_tributavel?.toString().trim().replace(",", ".") || null,
   };
 }
 
@@ -324,7 +328,43 @@ export default function ProdutosPage() {
                   onChange={(e) => atualizarCampo("cfop_padrao", e.target.value)}
                 />
               </div>
+              <div className="form-linha">
+                <label htmlFor="cest">CEST <span className="exemplo-campo">se houver</span></label>
+                <input
+                  id="cest" inputMode="numeric" maxLength={9} pattern="[0-9.]{7,9}" placeholder="06.011.00"
+                  title="O CEST tem 7 dígitos" value={form.cest ?? ""}
+                  onChange={(e) => atualizarCampo("cest", e.target.value)}
+                />
+              </div>
             </div>
+            <div className="linha-campos">
+              <div className="form-linha">
+                <label htmlFor="unidade_tributavel">
+                  Unidade de tributação <span className="exemplo-campo">se diferente da de venda</span>
+                </label>
+                <input
+                  id="unidade_tributavel" maxLength={6} placeholder="KG"
+                  required={!!form.fator_unidade_tributavel}
+                  value={form.unidade_tributavel ?? ""}
+                  onChange={(e) => atualizarCampo("unidade_tributavel", e.target.value.toUpperCase())}
+                />
+              </div>
+              <div className="form-linha">
+                <label htmlFor="fator_unidade_tributavel">
+                  Quantidade por {form.unidade?.trim() || "unidade"} vendida
+                </label>
+                <input
+                  id="fator_unidade_tributavel" inputMode="decimal" placeholder="13"
+                  required={!!form.unidade_tributavel}
+                  value={form.fator_unidade_tributavel ?? ""}
+                  onChange={(e) => atualizarCampo("fator_unidade_tributavel", e.target.value)}
+                />
+              </div>
+            </div>
+            <span className="ajuda" style={{ display: "block", marginBottom: "0.75rem" }}>
+              Ex.: botijão P13 vendido por unidade e tributado por quilo — unidade de tributação KG,
+              quantidade 13. Em branco, a tributação usa a mesma unidade da venda.
+            </span>
             <div className="form-linha">
               <label htmlFor="valor_unitario_padrao">Valor unitário padrão (opcional)</label>
               <input
@@ -500,14 +540,16 @@ export default function ProdutosPage() {
 
             {cstMonofasico && (
               <div className="form-linha">
-                <label htmlFor="aliquota_ad_rem_icms">Alíquota ad rem do ICMS (R$ por litro)</label>
+                <label htmlFor="aliquota_ad_rem_icms">
+                  Alíquota ad rem do ICMS (R$ por {form.unidade_tributavel?.trim() || form.unidade?.trim() || "unidade"})
+                </label>
                 <input
                   id="aliquota_ad_rem_icms" type="number" min="0.0001" step="any"
                   value={form.aliquota_ad_rem_icms ?? ""}
                   onChange={(e) => atualizarCampo("aliquota_ad_rem_icms", e.target.value)}
                 />
                 <span className="ajuda">
-                  Valor em reais por litro definido no convênio do ICMS monofásico.
+                  Valor em reais por litro (ou por kg, no GLP) definido no convênio do ICMS monofásico.
                 </span>
               </div>
             )}
