@@ -163,6 +163,15 @@ class Empresa(Base):
     # no item com CSOSN 101. Vem da faixa de faturamento da empresa (o
     # contador informa); sem ela, CSOSN 101 e recusado na montagem.
     aliquota_credito_sn: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    # NFC-e (modelo 65): CSC (codigo de seguranca do contribuinte, gerado no
+    # portal da SEFAZ) e seu identificador (6 digitos). Entram no hash do QR
+    # Code; o CSC e segredo, guardado cifrado como a senha do certificado.
+    nfce_id_csc: Mapped[str | None] = mapped_column(String(6), nullable=True)
+    nfce_csc_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    @property
+    def nfce_csc_configurado(self) -> bool:
+        return bool(self.nfce_id_csc and self.nfce_csc_cifrado)
     # Provedor usado para TODAS as operacoes fiscais desta empresa (emissao,
     # cancelamento, consulta, PDF) -- "spedy" exige spedy_empresa_id e
     # spedy_api_key_cifrada preenchidos (provisionamento em PUT /empresas/mim).

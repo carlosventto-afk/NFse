@@ -262,6 +262,9 @@ class EmpresaDetalheOut(BaseModel):
     nome_fantasia: str | None = None
     telefone: str | None = None
     aliquota_credito_sn: Decimal | None = None
+    # CSC da NFC-e: so o identificador e se esta configurado -- o codigo nunca sai.
+    nfce_id_csc: str | None = None
+    nfce_csc_configurado: bool = False
 
     model_config = {"from_attributes": True}
 

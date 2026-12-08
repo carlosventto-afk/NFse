@@ -1,5 +1,6 @@
 import base64
 import logging
+import re
 import uuid
 from decimal import Decimal, InvalidOperation
 
@@ -151,6 +152,28 @@ async def obter_minha_empresa(
     return await session.get(Empresa, contexto.empresa_id)
 
 
+_CSC_FORMATO = re.compile(r"^[A-Za-z0-9-]{16,36}$")
+
+
+def _validar_csc(id_csc: str | None, csc: str | None) -> tuple[str, str] | None:
+    """(id com 6 digitos, CSC) para gravar, ou None quando o CSC nao veio (mantem o atual).
+
+    O CSC tem de 16 a 36 caracteres (letras, numeros e hifen) e e gerado no
+    portal da SEFAZ junto com o identificador (ex.: 000001)."""
+    csc = (csc or "").strip()
+    id_csc = (id_csc or "").strip()
+    if not csc:
+        return None
+    if not id_csc.isdigit() or len(id_csc) > 6:
+        raise HTTPException(status_code=422, detail="nfce_id_csc deve ter ate 6 digitos (ex.: 000001)")
+    if not _CSC_FORMATO.match(csc):
+        raise HTTPException(
+            status_code=422,
+            detail="nfce_csc deve ter de 16 a 36 caracteres (letras, numeros e hifen), como gerado na SEFAZ",
+        )
+    return id_csc.zfill(6), csc
+
+
 def _decimal_opcional(valor: str, campo: str, maximo: Decimal) -> Decimal | None:
     """Campo numerico de formulario: vazio limpa; aceita virgula decimal."""
     texto = valor.strip().replace(",", ".")
@@ -199,6 +222,8 @@ async def editar_minha_empresa(
     nome_fantasia: str | None = Form(None),
     telefone: str | None = Form(None),
     aliquota_credito_sn: str | None = Form(None),
+    nfce_id_csc: str | None = Form(None),
+    nfce_csc: str | None = Form(None),
     contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
     session: AsyncSession = Depends(get_db),
 ) -> Empresa:
@@ -240,6 +265,8 @@ async def editar_minha_empresa(
             raise HTTPException(status_code=422, detail="ibs_cbs_classificacao deve ser um numero inteiro")
     ibs_cbs_codigo_indicador_operacao = (ibs_cbs_codigo_indicador_operacao or "").strip() or None
     forcar_reprovisionamento = (forcar_reprovisionamento_spedy or "").strip().lower() in ("true", "on", "1")
+
+    csc_novo = _validar_csc(nfce_id_csc, nfce_csc)
 
     empresa = await session.get(Empresa, contexto.empresa_id)
 
@@ -328,6 +355,9 @@ async def editar_minha_empresa(
         empresa.telefone = "".join(filter(str.isdigit, telefone))[:14] or None
     if aliquota_credito_sn is not None:
         empresa.aliquota_credito_sn = _decimal_opcional(aliquota_credito_sn, "aliquota_credito_sn", maximo=Decimal("100"))
+    if csc_novo is not None:
+        empresa.nfce_id_csc, csc = csc_novo
+        empresa.nfce_csc_cifrado = cifrar(csc, get_settings().fernet_key)
 
     # Reprovisiona do zero quando o ambiente muda numa empresa ja provisionada
     # na Spedy: homologacao e producao sao contas/chaves mestras separadas la

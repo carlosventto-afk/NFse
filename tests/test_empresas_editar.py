@@ -954,3 +954,70 @@ async def test_operador_nao_pode_editar_empresa(db_session):
         assert resposta.status_code == 403
     finally:
         app.dependency_overrides.clear()
+
+
+# --- CSC da NFC-e (código de segurança do contribuinte, gerado na SEFAZ) ---
+
+_CSC_TESTE = "ABCDEF12-3456-7890-ABCD-EF1234567890"
+
+
+async def _put_csc(db_session, token, **campos):
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.put(
+                "/api/empresas/mim", data={**_form_edicao(), **campos},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_csc_da_nfce_e_guardado_cifrado_e_nunca_devolvido(db_session):
+    empresa, titular = await criar_empresa_titular(db_session)
+    token = criar_token(titular, empresa_id=empresa.id, papel=PapelUsuario.admin)
+
+    resposta = await _put_csc(db_session, token, nfce_id_csc="1", nfce_csc=f" {_CSC_TESTE} ")
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["nfce_id_csc"] == "000001"
+    assert corpo["nfce_csc_configurado"] is True
+    assert _CSC_TESTE not in resposta.text
+    await db_session.refresh(empresa)
+    assert _CSC_TESTE not in (empresa.nfce_csc_cifrado or "")
+    assert decifrar(empresa.nfce_csc_cifrado, get_settings().fernet_key) == _CSC_TESTE
+
+
+@pytest.mark.asyncio
+async def test_salvar_sem_csc_mantem_o_anterior(db_session):
+    empresa, titular = await criar_empresa_titular(db_session)
+    token = criar_token(titular, empresa_id=empresa.id, papel=PapelUsuario.admin)
+    await _put_csc(db_session, token, nfce_id_csc="000001", nfce_csc=_CSC_TESTE)
+
+    resposta = await _put_csc(db_session, token)
+
+    assert resposta.status_code == 200
+    assert resposta.json()["nfce_csc_configurado"] is True
+    await db_session.refresh(empresa)
+    assert empresa.nfce_id_csc == "000001"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("campos", [
+    {"nfce_id_csc": "1234567", "nfce_csc": _CSC_TESTE},
+    {"nfce_id_csc": "abc", "nfce_csc": _CSC_TESTE},
+    {"nfce_id_csc": "1", "nfce_csc": "curto"},
+    {"nfce_csc": _CSC_TESTE},
+], ids=["id_longo", "id_nao_numerico", "csc_curto", "csc_sem_id"])
+async def test_csc_invalido_devolve_422(db_session, campos):
+    empresa, titular = await criar_empresa_titular(db_session)
+    token = criar_token(titular, empresa_id=empresa.id, papel=PapelUsuario.admin)
+
+    resposta = await _put_csc(db_session, token, **campos)
+
+    assert resposta.status_code == 422
+    await db_session.refresh(empresa)
+    assert empresa.nfce_csc_cifrado is None
