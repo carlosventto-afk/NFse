@@ -1,4 +1,4 @@
-"""Fábricas de NfeData/NfeItemData completos e válidos para os testes de NF-e.
+﻿"""Fábricas de NfeData/NfeItemData completos e válidos para os testes de NF-e.
 
 Cada teste sobrescreve só o que interessa (`nfe_data(dest_uf="SP", ...)`),
 partindo de uma nota que passa no schema oficial.
@@ -28,7 +28,7 @@ ENDERECO_SP = EnderecoNfe(
 
 def item(**sobrescritos) -> NfeItemData:
     base = NfeItemData(
-        n_item=1, c_prod="SKU1", descricao="Sabão em pó 1kg", ncm="34022000", cfop="5102",
+        n_item=1, c_prod="SKU1", descricao="Sabão em pó 1kg", ncm="34025000", cfop="5102",
         unidade="UN", quantidade=Decimal("2"), valor_unitario=Decimal("10.00"),
         valor_total=Decimal("20.00"), cst_icms=None, csosn_icms="102",
         base_icms=Decimal("20.00"), valor_icms=None, valor_icms_uf_remetente=None,

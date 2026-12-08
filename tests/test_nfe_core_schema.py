@@ -43,6 +43,15 @@ _VARIACOES = {
         item(), item(n_item=2, c_prod="SKU2", gtin="7891234567895", origem=2),
     ]),
     "pagamento outros sem responsavel tecnico": nfe_data(forma_pagamento="99", responsavel_tecnico=None),
+    # Caso real do cliente de GLP: Simples Nacional com CST 61, botijão vendido
+    # por unidade e tributado por kg, com CEST.
+    "glp botijao p13 simples com cst 61": nfe_data(itens=[item(
+        csosn_icms=None, cst_icms="61", base_icms=None, ncm="27111910", cest="0601100", cfop="5656",
+        descricao="GLP P13", quantidade=D("2"), valor_unitario=D("116.00"), valor_total=D("232.00"),
+        unidade_tributavel="KG", quantidade_tributavel=D("26"),
+        codigo_anp="210203001", descricao_anp="GLP", uf_consumo="PA",
+        aliquota_ad_rem_icms=D("1.47"), valor_icms_mono=D("38.22"), cst_pis="04", cst_cofins="04",
+    )]),
 }
 
 
@@ -75,6 +84,56 @@ def test_totais_somam_os_itens_e_o_pagamento_bate_com_a_nota():
     assert (_total(xml, "vBC"), _total(xml, "vICMS")) == ("20.00", "3.80")
     assert (_total(xml, "vPIS"), _total(xml, "vCOFINS")) == ("0.33", "1.52")
     assert etree.fromstring(xml).findtext(f".//{{{NFE_NS}}}detPag/{{{NFE_NS}}}vPag") == "25.00"
+
+
+def _prod(xml: bytes, campo: str) -> str | None:
+    return etree.fromstring(xml).findtext(f".//{{{NFE_NS}}}det/{{{NFE_NS}}}prod/{{{NFE_NS}}}{campo}")
+
+
+def test_cest_sai_logo_depois_do_ncm():
+    xml = build_nfe_xml(nfe_data(itens=[item(cest="06.011.00")]))
+    prod = etree.fromstring(xml).find(f".//{{{NFE_NS}}}det/{{{NFE_NS}}}prod")
+    tags = [etree.QName(f).localname for f in prod]
+    assert tags[tags.index("NCM") + 1] == "CEST"
+    assert _prod(xml, "CEST") == "0601100"
+
+
+def test_sem_cest_nao_gera_a_tag():
+    assert _prod(build_nfe_xml(nfe_data()), "CEST") is None
+
+
+def test_cest_que_nao_tem_7_digitos_e_recusado():
+    with pytest.raises(ValueError, match="CEST"):
+        build_nfe_xml(nfe_data(itens=[item(cest="060110")]))
+
+
+def test_sem_unidade_tributavel_a_tributacao_repete_a_comercial():
+    xml = build_nfe_xml(nfe_data())
+    assert (_prod(xml, "uTrib"), _prod(xml, "qTrib"), _prod(xml, "vUnTrib")) == ("UN", "2.0000", "10.0000")
+
+
+def test_unidade_tributavel_converte_quantidade_e_valor_unitario():
+    # 3 botijões P13 a R$ 116,00 = 39 kg; vUnTrib = 348,00 / 39
+    xml = build_nfe_xml(nfe_data(itens=[item(
+        quantidade=D("3"), valor_unitario=D("116.00"), valor_total=D("348.00"),
+        unidade_tributavel="KG", quantidade_tributavel=D("39"),
+    )]))
+    assert (_prod(xml, "uCom"), _prod(xml, "qCom")) == ("UN", "3.0000")
+    assert (_prod(xml, "uTrib"), _prod(xml, "qTrib")) == ("KG", "39.0000")
+    assert _prod(xml, "vUnTrib") == "8.9230769231"
+
+
+def test_unidade_tributavel_sem_quantidade_e_recusada():
+    with pytest.raises(ValueError, match="quantidade_tributavel"):
+        build_nfe_xml(nfe_data(itens=[item(unidade_tributavel="KG")]))
+
+
+def test_monofasico_usa_a_quantidade_tributavel_na_base_e_no_total():
+    xml = build_nfe_xml(_VARIACOES["glp botijao p13 simples com cst 61"])
+    raiz = etree.fromstring(xml)
+    assert raiz.findtext(f".//{{{NFE_NS}}}ICMS61/{{{NFE_NS}}}qBCMonoRet") == "26.0000"
+    assert _total(xml, "qBCMonoRet") == "26.00"
+    assert _total(xml, "vICMSMonoRet") == "38.22"
 
 
 def test_homologacao_usa_o_nome_de_destinatario_exigido_pela_sefaz():

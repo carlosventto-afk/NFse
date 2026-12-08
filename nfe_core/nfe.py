@@ -160,6 +160,13 @@ class NfeItemData:
     cst_cofins: str = "49"
     aliquota_cofins: Decimal | None = None
     valor_cofins: Decimal | None = None
+    # CEST (7 dígitos): mercadoria sujeita a ST/antecipação ou monofásico (ex.: GLP 0601100).
+    cest: str | None = None
+    # Unidade de tributação diferente da comercial (ex.: botijão vendido em UN,
+    # tributado em KG). Sem ela, uTrib/qTrib repetem uCom/qCom. No ICMS
+    # monofásico a base (qBCMono*) é a quantidade tributável.
+    unidade_tributavel: str | None = None
+    quantidade_tributavel: Decimal | None = None
 
 
 @dataclass
@@ -334,7 +341,7 @@ def _add_icms_monofasico(grupo: etree._Element, item: NfeItemData, cst: str) -> 
         )
 
     sufixo = "Ret" if cst == "61" else ""
-    _el(grupo, f"qBCMono{sufixo}", f"{item.quantidade:.4f}")
+    _el(grupo, f"qBCMono{sufixo}", f"{_quantidade_tributavel(item):.4f}")
     _el(grupo, f"adRemICMS{sufixo}", f"{item.aliquota_ad_rem_icms:.4f}")
     _el(grupo, f"vICMSMono{sufixo}", f"{item.valor_icms_mono:.2f}")
 
@@ -475,6 +482,26 @@ def _valor_tributo(item: NfeItemData, tributo: str) -> Decimal:
     return getattr(item, f"valor_{tributo.lower()}") or _ZERO
 
 
+def _quantidade_tributavel(item: NfeItemData) -> Decimal:
+    if item.unidade_tributavel is None:
+        return item.quantidade
+    if item.quantidade_tributavel is None or item.quantidade_tributavel <= 0:
+        raise ValueError(
+            f"item {item.n_item}: unidade tributável {item.unidade_tributavel} exige "
+            "quantidade_tributavel positiva"
+        )
+    return item.quantidade_tributavel
+
+
+def _cest(item: NfeItemData) -> str | None:
+    if not (item.cest or "").strip():
+        return None
+    cest = _digits(item.cest)
+    if len(cest) != 7:
+        raise ValueError(f"item {item.n_item}: CEST '{item.cest}' precisa ter exatamente 7 dígitos")
+    return cest
+
+
 def _add_det(inf: etree._Element, item: NfeItemData, difal: bool) -> None:
     """`difal`: interestadual E destinatário não contribuinte -- único caso em
     que o grupo ICMSUFDest (partilha EC 87/2015) existe. Item de ICMS
@@ -488,15 +515,24 @@ def _add_det(inf: etree._Element, item: NfeItemData, difal: bool) -> None:
     _el(prod, "cEAN", gtin)
     _el(prod, "xProd", _limpo(item.descricao, 120))
     _el(prod, "NCM", _digits(item.ncm))
+    cest = _cest(item)
+    if cest:
+        _el(prod, "CEST", cest)
     _el(prod, "CFOP", _digits(item.cfop))
     _el(prod, "uCom", _limpo(item.unidade, 6))
     _el(prod, "qCom", f"{item.quantidade:.4f}")
     _el(prod, "vUnCom", f"{item.valor_unitario:.4f}")
     _el(prod, "vProd", _v2(item.valor_total))
     _el(prod, "cEANTrib", gtin)
-    _el(prod, "uTrib", _limpo(item.unidade, 6))
-    _el(prod, "qTrib", f"{item.quantidade:.4f}")
-    _el(prod, "vUnTrib", f"{item.valor_unitario:.4f}")
+    q_trib = _quantidade_tributavel(item)
+    if item.unidade_tributavel is None:
+        _el(prod, "uTrib", _limpo(item.unidade, 6))
+        _el(prod, "qTrib", f"{item.quantidade:.4f}")
+        _el(prod, "vUnTrib", f"{item.valor_unitario:.4f}")
+    else:
+        _el(prod, "uTrib", _limpo(item.unidade_tributavel, 6))
+        _el(prod, "qTrib", f"{q_trib:.4f}")
+        _el(prod, "vUnTrib", f"{(item.valor_total / q_trib).quantize(Decimal('1E-10'))}")
     _el(prod, "indTot", "1")                   # 1 = compõe o valor total da NF-e
     _add_comb(prod, item)
 
@@ -587,10 +623,10 @@ def _totais(inf: etree._Element, itens: list[NfeItemData]) -> Decimal:
     _el(tot, "vFCPST", "0.00")
     _el(tot, "vFCPSTRet", "0.00")
     if mono:
-        _el(tot, "qBCMono", _v2(sum((i.quantidade for i in mono), _ZERO)))
+        _el(tot, "qBCMono", _v2(sum((_quantidade_tributavel(i) for i in mono), _ZERO)))
         _el(tot, "vICMSMono", _v2(sum((i.valor_icms_mono or _ZERO for i in mono), _ZERO)))
     if mono_ret:
-        _el(tot, "qBCMonoRet", _v2(sum((i.quantidade for i in mono_ret), _ZERO)))
+        _el(tot, "qBCMonoRet", _v2(sum((_quantidade_tributavel(i) for i in mono_ret), _ZERO)))
         _el(tot, "vICMSMonoRet", _v2(sum((i.valor_icms_mono or _ZERO for i in mono_ret), _ZERO)))
     _el(tot, "vProd", _v2(v_prod))
     for campo in ("vFrete", "vSeg", "vDesc", "vII", "vIPI", "vIPIDevol"):
