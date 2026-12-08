@@ -57,6 +57,8 @@ export const EMPRESA_DETALHE = {
   nome_fantasia: "Lavanderia Exemplo",
   telefone: "9132220000",
   aliquota_credito_sn: "2.56",
+  nfce_id_csc: "000001",
+  nfce_csc_configurado: true,
 };
 
 const PRODUTOS_STONE = [

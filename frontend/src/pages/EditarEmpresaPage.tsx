@@ -35,6 +35,7 @@ const VAZIO: DadosEdicaoEmpresa = {
   senha_certificado: "",
   provedor_emissao: "direto", razao_social: "", logradouro: "", numero: "", complemento: "", bairro: "", cep: "",
   uf: "", crt: "", inscricao_estadual: "", nome_fantasia: "", telefone: "", aliquota_credito_sn: "",
+  nfce_id_csc: "", nfce_csc: "",
 };
 
 export default function EditarEmpresaPage() {
@@ -55,6 +56,7 @@ export default function EditarEmpresaPage() {
   const [statusSefaz, setStatusSefaz] = useState<StatusSefaz | null>(null);
   const [erroSefaz, setErroSefaz] = useState<string | null>(null);
   const [testando, setTestando] = useState(false);
+  const [cscConfigurado, setCscConfigurado] = useState(false);
 
   useEffect(() => {
     Promise.all([obterMinhaEmpresa(), obterNumeracao(), obterNumeracaoNfe()])
@@ -90,7 +92,10 @@ export default function EditarEmpresaPage() {
           nome_fantasia: empresa.nome_fantasia ?? "",
           telefone: empresa.telefone ?? "",
           aliquota_credito_sn: empresa.aliquota_credito_sn ?? "",
+          nfce_id_csc: empresa.nfce_id_csc ?? "",
+          nfce_csc: "",
         });
+        setCscConfigurado(empresa.nfce_csc_configurado);
         setCertificadoValidoAte(empresa.certificado_valido_ate);
         setSpedyEmpresaId(empresa.spedy_empresa_id);
         setReformaAberta(Boolean(empresa.ibs_cbs_cst));
@@ -139,6 +144,8 @@ export default function EditarEmpresaPage() {
       setCertificadoValidoAte(empresa.certificado_valido_ate);
       setSpedyEmpresaId(empresa.spedy_empresa_id);
       setPfx(null);
+      setCscConfigurado(empresa.nfce_csc_configurado);
+      setDados((atual) => ({ ...atual, nfce_id_csc: empresa.nfce_id_csc ?? "", nfce_csc: "" }));
       const reprovisionou = forcarReprovisionamento;
       setForcarReprovisionamento(false);
 
@@ -455,6 +462,33 @@ export default function EditarEmpresaPage() {
                   id="proximo_numero_nfe" type="number" min={1} required
                   value={proximoNumeroNfe} onChange={(e) => setProximoNumeroNfe(e.target.value)}
                 />
+              </div>
+            </div>
+          </div>
+
+          <div className="subsecao-config">
+            <h3>NFC-e (cupom fiscal eletrônico)</h3>
+            <p className="ajuda">
+              O CSC é gerado no portal da SEFAZ do seu estado e entra no QR Code de toda NFC-e.
+              Fica guardado cifrado e não é exibido de novo.
+            </p>
+            <div className="grade-campos">
+              <div className="form-linha">
+                <label htmlFor="nfce_id_csc">ID do CSC <span className="exemplo-campo">ex.: 000001</span></label>
+                <input
+                  id="nfce_id_csc" inputMode="numeric" maxLength={6} pattern="[0-9]{1,6}"
+                  required={!!dados.nfce_csc.trim()} value={dados.nfce_id_csc}
+                  onChange={(e) => atualizar("nfce_id_csc", e.target.value.replace(/\D/g, ""))}
+                />
+              </div>
+              <div className="form-linha">
+                <label htmlFor="nfce_csc">Código CSC</label>
+                <input
+                  id="nfce_csc" autoComplete="off" spellCheck={false} minLength={16} maxLength={36}
+                  placeholder={cscConfigurado ? "Salvo — digite só para trocar" : "Cole o código gerado na SEFAZ"}
+                  value={dados.nfce_csc} onChange={(e) => atualizar("nfce_csc", e.target.value.trim())}
+                />
+                {cscConfigurado && <span className="ajuda">CSC salvo para o ID {dados.nfce_id_csc}.</span>}
               </div>
             </div>
           </div>

@@ -37,6 +37,9 @@ export interface DadosNfeEmpresa {
   nome_fantasia: string;
   telefone: string;
   aliquota_credito_sn: string;
+  // NFC-e: o CSC só é enviado quando digitado; vazio mantém o já salvo.
+  nfce_id_csc: string;
+  nfce_csc: string;
 }
 
 export type DadosEdicaoEmpresa = Omit<DadosEmpresaForm, "titular_email"> & DadosNfeEmpresa;

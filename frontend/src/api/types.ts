@@ -257,4 +257,6 @@ export interface EmpresaDetalhe {
   nome_fantasia: string | null;
   telefone: string | null;
   aliquota_credito_sn: string | null;
+  nfce_id_csc: string | null;
+  nfce_csc_configurado: boolean;
 }
