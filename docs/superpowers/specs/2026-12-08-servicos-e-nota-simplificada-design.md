@@ -185,7 +185,7 @@ duplicar). Devolve a emissão criada.
 - Hoje `nfe_builder.py:155` recalcula `valor_total = round2(qtd × vUnit)`. Com o vUnCom exato, o
   recálculo dá o valor digitado. Teste obrigatório com preço alto (R$ 1.234,56) e valor quebrado
   (R$ 100,00), conferindo `vProd` no XML.
-- Unidade indivisível: ver pergunta em aberto abaixo.
+- Unidade indivisível: fração é aceita sempre (decisão do usuário, ver abaixo).
 
 **Padrões da operação na simplificada (não perguntados ao usuário)**, iguais aos defaults das
 telas atuais (`EmissaoNfePage`):
@@ -241,10 +241,12 @@ Rota `/nota-simplificada`, no topo do menu ("Emitir nota"). Um passo por vez, co
   estender para `servicos` e `emissao-simplificada`).
 - Spedy congelada: só a troca de origem dos campos.
 
-## Em aberto (usuário)
+## Unidade indivisível (decisão do usuário, 2026-12-08)
 
-- **Unidade indivisível:** produto vendido em UN (ex.: botijão de R$ 120) com valor digitado que não
-  é múltiplo do preço (R$ 100 → 0,8333 UN). Pendente de resposta.
+- Aceitar quantidade fracionada para qualquer unidade (R$ 100 num item de R$ 120 em UN → 0,8333
+  UN). Sem lista de unidades indivisíveis nem bloqueio na prévia.
+
+Design aprovado pelo usuário em 2026-12-08.
 
 ## Deixado para o builder
 
