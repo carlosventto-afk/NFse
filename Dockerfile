@@ -25,4 +25,9 @@ COPY --from=frontend-build /frontend/dist/ frontend/dist/
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# A API aplica as migrações pendentes antes de subir: deploy nenhum sai com o
+# banco atrasado em relação ao código. Se a migração falhar, a API não sobe
+# (melhor que rodar código novo contra colunas que não existem). O worker usa
+# a mesma imagem com comando próprio no Easypanel e não migra -- só a API,
+# para não haver duas migrações concorrentes.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
