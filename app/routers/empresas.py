@@ -515,6 +515,7 @@ async def definir_numeracao_nfe(
         await session.execute(
             select(func.max(EmissaoNfe.numero)).where(
                 EmissaoNfe.empresa_id == contexto.empresa_id, EmissaoNfe.serie == dados.serie,
+                EmissaoNfe.modelo == 55,
             )
         )
     ).scalar_one_or_none()
@@ -533,3 +534,45 @@ async def definir_numeracao_nfe(
     await session.commit()
     await session.refresh(empresa)
     return NumeracaoNfeOut(serie=empresa.serie_nfe, proximo_numero=empresa.proximo_numero_nfe)
+
+
+@router.get("/numeracao-nfce", response_model=NumeracaoNfeOut)
+async def obter_numeracao_nfce(
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
+    session: AsyncSession = Depends(get_db),
+) -> NumeracaoNfeOut:
+    empresa = await session.get(Empresa, contexto.empresa_id)
+    return NumeracaoNfeOut(serie=empresa.serie_nfce, proximo_numero=empresa.proximo_numero_nfce)
+
+
+@router.put("/numeracao-nfce", response_model=NumeracaoNfeOut)
+async def definir_numeracao_nfce(
+    dados: NumeracaoNfeIn,
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
+    session: AsyncSession = Depends(get_db),
+) -> NumeracaoNfeOut:
+    """Sequencia PROPRIA da NFC-e (Empresa.serie_nfce/proximo_numero_nfce),
+    validada so contra as NFC-e ja emitidas (modelo 65)."""
+    maior_numero_usado = (
+        await session.execute(
+            select(func.max(EmissaoNfe.numero)).where(
+                EmissaoNfe.empresa_id == contexto.empresa_id, EmissaoNfe.serie == dados.serie,
+                EmissaoNfe.modelo == 65,
+            )
+        )
+    ).scalar_one_or_none()
+    if maior_numero_usado is not None and dados.proximo_numero <= maior_numero_usado:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Ja existe NFC-e com numero {maior_numero_usado} na serie {dados.serie}; "
+                f"o proximo numero precisa ser maior que isso"
+            ),
+        )
+
+    empresa = await session.get(Empresa, contexto.empresa_id)
+    empresa.serie_nfce = dados.serie
+    empresa.proximo_numero_nfce = dados.proximo_numero
+    await session.commit()
+    await session.refresh(empresa)
+    return NumeracaoNfeOut(serie=empresa.serie_nfce, proximo_numero=empresa.proximo_numero_nfce)

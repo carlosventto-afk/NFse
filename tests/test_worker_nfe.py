@@ -126,7 +126,7 @@ async def test_grava_chave_de_acesso_antes_de_chamar_sefaz(mock_client_cls, db_s
     engine = create_async_engine(get_settings().database_url_test)
     visto_pela_outra_conexao: dict = {}
 
-    async def _autorizar_explodindo(xml_assinado, uf, ambiente):
+    async def _autorizar_explodindo(xml_assinado, uf, ambiente, modelo=55):
         # O que OUTRA conexao enxerga no momento do envio: a chave e o XML
         # assinado ja precisam estar commitados (se o processo morrer aqui, a
         # proxima tentativa sabe o que foi enviado).
@@ -427,7 +427,7 @@ async def test_primeira_montagem_grava_ambiente_da_empresa_junto_com_chave_e_xml
     engine = create_async_engine(get_settings().database_url_test)
     visto: dict = {}
 
-    async def _autorizar_explodindo(xml_assinado, uf, ambiente):
+    async def _autorizar_explodindo(xml_assinado, uf, ambiente, modelo=55):
         # Mesmo snapshot atomico de chave/XML: o ambiente para o qual eles
         # foram montados ja precisa estar commitado ANTES do envio.
         async with engine.connect() as conn:

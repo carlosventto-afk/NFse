@@ -37,3 +37,16 @@ async def reservar_proximo_numero_nfe(session: AsyncSession, empresa_id: uuid.UU
     resultado = await session.execute(stmt)
     serie, proximo_numero_apos = resultado.one()
     return serie, proximo_numero_apos - 1
+
+
+async def reservar_proximo_numero_nfce(session: AsyncSession, empresa_id: uuid.UUID) -> tuple[str, int]:
+    """Sequencia PROPRIA da NFC-e modelo 65 (serie_nfce/proximo_numero_nfce)."""
+    stmt = (
+        update(Empresa)
+        .where(Empresa.id == empresa_id)
+        .values(proximo_numero_nfce=Empresa.proximo_numero_nfce + 1)
+        .returning(Empresa.serie_nfce, Empresa.proximo_numero_nfce)
+    )
+    resultado = await session.execute(stmt)
+    serie, proximo_numero_apos = resultado.one()
+    return serie, proximo_numero_apos - 1

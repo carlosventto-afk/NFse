@@ -682,7 +682,12 @@ async def _montar_e_assinar_nfe(
     infNFe que o proprio build_nfe_xml gravou -- uma unica fonte de verdade,
     sem recalcular chave_de_acesso() separadamente."""
     pfx_base64, senha = _certificado_da_empresa(empresa, settings)
-    cliente = await session.get(Cliente, emissao.cliente_id)
+    cliente = await session.get(Cliente, emissao.cliente_id) if emissao.cliente_id else None
+    csc = None
+    if emissao.modelo == 65:
+        if not empresa.nfce_csc_configurado:
+            raise ValueError("NFC-e exige o CSC da empresa (cadastre em Configurações > NF-e > NFC-e)")
+        csc = decifrar(empresa.nfce_csc_cifrado, settings.fernet_key)
     itens_db = (await session.execute(
         select(ItemEmissaoNfe).where(ItemEmissaoNfe.emissao_nfe_id == emissao.id).order_by(ItemEmissaoNfe.id)
     )).scalars().all()
@@ -711,6 +716,8 @@ async def _montar_e_assinar_nfe(
             informacoes_complementares=emissao.informacoes_complementares,
         ),
         responsavel_tecnico=_responsavel_tecnico(settings),
+        modelo=emissao.modelo,
+        csc=csc,
     )
     assinado = sign_nfe(build_nfe_xml(nfe_data), pfx_base64, senha)
     erros_schema = validar_nfe(assinado)
@@ -816,7 +823,9 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
     resposta = None
     if ja_submetida:
         try:
-            previa = await cliente_sefaz.consultar_protocolo(emissao.chave_acesso, empresa.uf, ambiente)
+            previa = await cliente_sefaz.consultar_protocolo(
+                emissao.chave_acesso, empresa.uf, ambiente, modelo=emissao.modelo,
+            )
         except Exception as exc:
             # Nao da para saber se esta NF-e ja foi autorizada. Reenviar as
             # cegas arrisca gravar como rejeitada (duplicidade) uma nota que
@@ -899,7 +908,7 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
         await session.execute(select(EmissaoNfe).where(EmissaoNfe.id == emissao.id).with_for_update())
 
         try:
-            resposta = await cliente_sefaz.autorizar(assinado, empresa.uf, ambiente)
+            resposta = await cliente_sefaz.autorizar(assinado, empresa.uf, ambiente, modelo=emissao.modelo)
         except Exception as exc:
             await _marcar_rejeitada(session, emissao, "TRANSPORTE", str(exc))
             return True
@@ -1027,7 +1036,7 @@ async def processar_um_cancelamento_pendente_nfe(session: AsyncSession, settings
     try:
         resposta = await cliente_sefaz.registrar_evento(
             envelopar_evento(evento_assinado, str(int(datetime.now(timezone.utc).timestamp() * 1000))),
-            empresa.uf, ambiente,
+            empresa.uf, ambiente, modelo=emissao.modelo,
         )
     except Exception as exc:
         await _marcar_erro_cancelamento_nfe(
@@ -1049,7 +1058,9 @@ async def processar_um_cancelamento_pendente_nfe(session: AsyncSession, settings
         # Duplicidade de evento: um pedido anterior ja foi registrado. A
         # consulta e a fonte de verdade sobre a nota estar cancelada.
         try:
-            consulta = await cliente_sefaz.consultar_protocolo(emissao.chave_acesso, empresa.uf, ambiente)
+            consulta = await cliente_sefaz.consultar_protocolo(
+                emissao.chave_acesso, empresa.uf, ambiente, modelo=emissao.modelo,
+            )
         except Exception as exc:
             await _marcar_erro_cancelamento_nfe(
                 session, emissao, "CONSULTA_NFE", f"evento ja registrado, mas a consulta falhou: {exc}",

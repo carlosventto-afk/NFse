@@ -139,6 +139,9 @@ class Empresa(Base):
     # homologacao da Fase 1, como todo detalhe de leiaute deste projeto.
     serie_nfe: Mapped[str] = mapped_column(String(3), default="1", server_default="1", nullable=False)
     proximo_numero_nfe: Mapped[int] = mapped_column(default=1, server_default="1", nullable=False)
+    # Numeracao PROPRIA da NFC-e (modelo 65): serie e sequencia independentes da NF-e.
+    serie_nfce: Mapped[str] = mapped_column(String(3), default="1", server_default="1", nullable=False)
+    proximo_numero_nfce: Mapped[int] = mapped_column(default=1, server_default="1", nullable=False)
     certificado_pfx_cifrado: Mapped[str] = mapped_column(Text, nullable=False)
     certificado_senha_cifrada: Mapped[str | None] = mapped_column(Text, nullable=True)
     certificado_valido_ate: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -425,13 +428,18 @@ class Produto(Base):
 class EmissaoNfe(Base):
     __tablename__ = "emissoes_nfe"
     __table_args__ = (
-        UniqueConstraint("empresa_id", "serie", "numero", name="uq_emissao_nfe_empresa_serie_numero"),
+        UniqueConstraint(
+            "empresa_id", "modelo", "serie", "numero", name="uq_emissao_nfe_empresa_modelo_serie_numero",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     empresa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("empresas.id"), nullable=False)
+    # 55 = NF-e, 65 = NFC-e. Cada modelo tem a propria numeracao na empresa.
+    modelo: Mapped[int] = mapped_column(default=55, server_default="55", nullable=False)
     # Destinatario (reaproveita Cliente, que ja guarda UF/endereco completo).
-    cliente_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clientes.id"), nullable=False)
+    # Nulo so na NFC-e com consumidor nao identificado.
+    cliente_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("clientes.id"), nullable=True)
     serie: Mapped[str] = mapped_column(String(3), nullable=False)
     numero: Mapped[int] = mapped_column(nullable=False)
     # Chave de acesso NF-e tem 44 digitos (diferente dos 50 da NFS-e).

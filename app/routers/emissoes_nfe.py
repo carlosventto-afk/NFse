@@ -21,7 +21,7 @@ from app.crypto import decifrar
 from app.danfe_nfe import gerar_danfe_fallback
 from app.db import get_db
 from app.models import Cliente, EmissaoNfe, Empresa, ItemEmissaoNfe, Produto, StatusEmissao
-from app.numeracao import reservar_proximo_numero_nfe
+from app.numeracao import reservar_proximo_numero_nfce, reservar_proximo_numero_nfe
 from app.schemas import (
     VALOR_MAXIMO, CancelarEmissaoNfeIn, EmissaoNfeIn, EmissaoNfeOut, ItemEmissaoNfeOut, StatusSefazOut,
 )
@@ -104,11 +104,20 @@ async def criar_emissao_nfe(
     contexto: ContextoAutenticado = Depends(get_empresa_ativa),
     session: AsyncSession = Depends(get_db),
 ) -> EmissaoNfeOut:
-    cliente = await session.get(Cliente, dados.cliente_id)
-    if cliente is None or cliente.empresa_id != contexto.empresa_id:
-        raise HTTPException(status_code=404, detail="Cliente nao encontrado")
-    if not cliente.ativo:
-        raise HTTPException(status_code=422, detail="Cliente inativo")
+    cliente = None
+    if dados.cliente_id is not None:
+        cliente = await session.get(Cliente, dados.cliente_id)
+        if cliente is None or cliente.empresa_id != contexto.empresa_id:
+            raise HTTPException(status_code=404, detail="Cliente nao encontrado")
+        if not cliente.ativo:
+            raise HTTPException(status_code=422, detail="Cliente inativo")
+    if dados.modelo == 65:
+        empresa = await session.get(Empresa, contexto.empresa_id)
+        if not empresa.nfce_csc_configurado:
+            raise HTTPException(
+                status_code=422,
+                detail="Cadastre o CSC da NFC-e (Configuracoes > NF-e > NFC-e) antes de emitir NFC-e",
+            )
 
     ids_produtos = {item.produto_id for item in dados.itens}
     produtos_por_id = {
@@ -156,10 +165,12 @@ async def criar_emissao_nfe(
 
     # So reserva o numero depois de validar tudo -- nada de queimar numero
     # numa requisicao que vai ser recusada.
-    serie, numero = await reservar_proximo_numero_nfe(session, contexto.empresa_id)
+    reservar = reservar_proximo_numero_nfce if dados.modelo == 65 else reservar_proximo_numero_nfe
+    serie, numero = await reservar(session, contexto.empresa_id)
     emissao = EmissaoNfe(
         empresa_id=contexto.empresa_id,
-        cliente_id=cliente.id,
+        modelo=dados.modelo,
+        cliente_id=cliente.id if cliente else None,
         serie=serie,
         numero=numero,
         status=StatusEmissao.pendente,
@@ -227,15 +238,16 @@ async def baixar_pdf_nfe(
         raise HTTPException(status_code=404, detail="Nota nao autorizada")
 
     empresa = await session.get(Empresa, emissao.empresa_id)
-    cliente = await session.get(Cliente, emissao.cliente_id)
+    cliente = await session.get(Cliente, emissao.cliente_id) if emissao.cliente_id else None
     itens_db = (await session.execute(
         select(ItemEmissaoNfe).where(ItemEmissaoNfe.emissao_nfe_id == emissao.id).order_by(ItemEmissaoNfe.id)
     )).scalars().all()
     itens = [(item, await session.get(Produto, item.produto_id)) for item in itens_db]
     pdf = gerar_danfe_fallback(emissao, empresa, cliente, itens)
+    prefixo = "NFCe" if emissao.modelo == 65 else "NFe"
     return Response(
         content=pdf, media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="NFe_{emissao.serie}_{emissao.numero}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="{prefixo}_{emissao.serie}_{emissao.numero}.pdf"'},
     )
 
 

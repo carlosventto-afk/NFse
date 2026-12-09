@@ -486,7 +486,9 @@ FORMAS_PAGAMENTO_NFE = {
 
 
 class EmissaoNfeIn(BaseModel):
-    cliente_id: uuid.UUID
+    # 55 = NF-e; 65 = NFC-e (cupom ao consumidor final, cliente opcional).
+    modelo: int = 55
+    cliente_id: uuid.UUID | None = None
     itens: list[ItemEmissaoNfeIn] = Field(min_length=1)
     natureza_operacao: str = Field(default="VENDA DE MERCADORIA", min_length=1, max_length=60)
     indicador_presenca: int = Field(default=9)
@@ -497,9 +499,27 @@ class EmissaoNfeIn(BaseModel):
     @field_validator("indicador_presenca")
     @classmethod
     def presenca_valida(cls, v: int) -> int:
-        if v not in (1, 2, 3, 5, 9):
-            raise ValueError("indicador_presenca deve ser 1, 2, 3, 5 ou 9")
+        if v not in (1, 2, 3, 4, 5, 9):
+            raise ValueError("indicador_presenca deve ser 1, 2, 3, 4, 5 ou 9")
         return v
+
+    @field_validator("modelo")
+    @classmethod
+    def modelo_valido(cls, v: int) -> int:
+        if v not in (55, 65):
+            raise ValueError("modelo deve ser 55 (NF-e) ou 65 (NFC-e)")
+        return v
+
+    @model_validator(mode="after")
+    def regras_do_modelo(self) -> "EmissaoNfeIn":
+        if self.modelo == 55:
+            if self.cliente_id is None:
+                raise ValueError("NF-e exige o cliente (destinatário); sem cliente, emita NFC-e")
+            if self.indicador_presenca == 4:
+                raise ValueError("indicador_presenca 4 (entrega em domicílio) é só da NFC-e")
+        elif self.indicador_presenca not in (1, 4):
+            raise ValueError("NFC-e é só para venda presencial (1) ou entrega em domicílio (4)")
+        return self
 
     @field_validator("modalidade_frete")
     @classmethod
@@ -554,7 +574,8 @@ class ItemEmissaoNfeOut(BaseModel):
 
 class EmissaoNfeOut(BaseModel):
     id: uuid.UUID
-    cliente_id: uuid.UUID
+    modelo: int = 55
+    cliente_id: uuid.UUID | None
     status: str
     serie: str
     numero: int

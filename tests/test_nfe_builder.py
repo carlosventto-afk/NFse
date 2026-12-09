@@ -426,3 +426,27 @@ def test_uf_que_nao_bate_com_o_municipio_recusa():
     cliente_.municipio_ibge = "1501402"  # Belém/PA
     with pytest.raises(ValueError, match="não bate com o município Belém/PA"):
         _montar(_empresa(), cliente_, _produto())
+
+
+# --- NFC-e (modelo 65) ---
+
+def test_nfce_sem_cliente_sai_para_consumidor_nao_identificado():
+    emp = _empresa(crt=1)
+    emp.nfce_id_csc = "000001"
+    data = _montar(emp, None, _produto(cst_icms=None, csosn_icms="102"), modelo=65, csc="CSC-DE-TESTE-1234")
+    assert data.modelo == 65
+    assert (data.dest_cpf_cnpj, data.dest_endereco, data.dest_ie) == ("", None, None)
+    assert data.dest_uf == "PA"
+    assert (data.id_csc, data.csc) == ("000001", "CSC-DE-TESTE-1234")
+
+
+def test_nfce_com_cliente_leva_so_documento_e_nome_sem_exigir_endereco():
+    cli = _cliente()
+    cli.logradouro = cli.bairro = cli.numero = cli.municipio_ibge = None
+    data = _montar(_empresa(crt=1), cli, _produto(cst_icms=None, csosn_icms="102"), modelo=65, csc="x" * 16)
+    assert (data.dest_cpf_cnpj, data.dest_nome, data.dest_endereco) == ("98765432100", "Cliente Teste", None)
+
+
+def test_nfe_continua_exigindo_cliente():
+    with pytest.raises(ValueError, match="cliente"):
+        _montar(_empresa(), None, _produto())

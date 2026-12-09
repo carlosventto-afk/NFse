@@ -128,7 +128,9 @@ def _ie_do_cliente(cliente: Cliente) -> str | None:
     return ie or None
 
 
-def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empresa, cliente: Cliente) -> NfeItemData:
+def _montar_item(
+    n_item: int, produto: Produto, item: ItemPedido, empresa: Empresa, uf_destino: str, ie_destino: str | None,
+) -> NfeItemData:
     if produto.eh_substituicao_tributaria:
         raise ValueError(
             f"produto '{produto.descricao}' esta marcado com Substituicao Tributaria "
@@ -170,7 +172,7 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
         descricao_anp=produto.descricao_anp,
         percentual_biodiesel=produto.percentual_biodiesel,
         # UFCons e a UF onde o combustivel e consumido -- aqui, a do destinatario.
-        uf_consumo=cliente.uf if produto.codigo_anp else None,
+        uf_consumo=uf_destino if produto.codigo_anp else None,
         origem=produto.origem or 0,
         gtin=produto.gtin,
         **_pis_cofins(produto, empresa, valor_total),
@@ -212,17 +214,17 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
     # Venda interna: a alíquota é a interna do próprio estado (cadastro do
     # produto; o pedido pode informar no item). Interestadual: o item informa
     # a interna do DESTINO, usada só na partilha (DIFAL).
-    interna = (empresa.uf or "").strip().upper() == (cliente.uf or "").strip().upper()
+    interna = (empresa.uf or "").strip().upper() == (uf_destino or "").strip().upper()
     aliquota_informada = item.aliquota_interna_destino
     if interna and aliquota_informada is None:
         aliquota_informada = produto.aliquota_icms
     icms = calcular_icms_item(
         valor_total=valor_total,
         uf_emitente=empresa.uf,
-        uf_destino=cliente.uf,
+        uf_destino=uf_destino,
         aliquota_interna_destino=aliquota_informada,
         cst_ou_csosn=cst_icms if cst_icms is not None else csosn_icms,
-        dest_ie=_ie_do_cliente(cliente),
+        dest_ie=ie_destino,
     )
     credito_sn = {}
     if (csosn_icms or "").strip() == "101":
@@ -258,7 +260,7 @@ def _montar_item(n_item: int, produto: Produto, item: ItemPedido, empresa: Empre
 
 def montar_nfe_data(
     empresa: Empresa,
-    cliente: Cliente,
+    cliente: Cliente | None,
     serie: str,
     numero: int,
     produtos_por_id: dict[uuid.UUID, Produto],
@@ -267,6 +269,8 @@ def montar_nfe_data(
     ambiente: AmbienteEnum | None = None,
     operacao: DadosOperacao | None = None,
     responsavel_tecnico: ResponsavelTecnico | None = None,
+    modelo: int = 55,
+    csc: str | None = None,
 ) -> NfeData:
     """`dh_emi` entra no AAMM da chave de acesso. O worker passa um instante
     fixo (EmissaoNfe.criado_em) pra chave ser estavel entre retentativas;
@@ -275,7 +279,10 @@ def montar_nfe_data(
     `ambiente` define o tpAmb do XML. O worker sempre passa o ambiente
     congelado na linha (EmissaoNfe.ambiente) -- o tpAmb precisa bater com a
     SEFAZ para onde a nota vai, mesmo que empresa.ambiente tenha mudado desde
-    a primeira montagem. Sem ele, usa o ambiente atual da empresa."""
+    a primeira montagem. Sem ele, usa o ambiente atual da empresa.
+
+    NFC-e (`modelo=65`): `cliente` é opcional (consumidor não identificado),
+    o endereço dele não é exigido e `csc` (já decifrado) entra no QR Code."""
     if ambiente is None:
         ambiente = empresa.ambiente
     operacao = operacao or DadosOperacao()
@@ -286,10 +293,16 @@ def montar_nfe_data(
             "inscrição estadual da empresa não preenchida -- é obrigatória para emitir NF-e "
             "(preencha nas configurações da empresa)"
         )
+    nfce = modelo == 65
+    if cliente is None and not nfce:
+        raise ValueError("NF-e exige o cliente (destinatário); sem cliente, emita NFC-e")
     endereco_emitente = _endereco("emitente", empresa, empresa.telefone)
-    endereco_destinatario = _endereco("destinatário", cliente, cliente.telefone)
+    # NFC-e: venda dentro do estado ao consumidor final; endereço não é exigido.
+    endereco_destinatario = None if nfce else _endereco("destinatário", cliente, cliente.telefone)
+    uf_destino = empresa.uf if nfce else cliente.uf
+    ie_destino = None if nfce else _ie_do_cliente(cliente)
     itens_nfe = [
-        _montar_item(n_item, produtos_por_id[item.produto_id], item, empresa, cliente)
+        _montar_item(n_item, produtos_por_id[item.produto_id], item, empresa, uf_destino, ie_destino)
         for n_item, item in enumerate(itens, start=1)
     ]
 
@@ -306,20 +319,23 @@ def montar_nfe_data(
         emit_ie=empresa.inscricao_estadual,
         emit_crt=empresa.crt,
         emit_uf=empresa.uf,
-        dest_cpf_cnpj=cliente.cpf_cnpj,
-        dest_nome=cliente.nome,
-        dest_uf=cliente.uf,
-        dest_ie=_ie_do_cliente(cliente),
+        dest_cpf_cnpj=cliente.cpf_cnpj if cliente else "",
+        dest_nome=cliente.nome if cliente else "",
+        dest_uf=uf_destino,
+        dest_ie=ie_destino,
         itens=itens_nfe,
         emit_razao_social=empresa.razao_social,
         emit_nome_fantasia=empresa.nome_fantasia,
         emit_endereco=endereco_emitente,
         dest_endereco=endereco_destinatario,
-        dest_email=cliente.email,
+        dest_email=cliente.email if cliente else None,
         nat_op=operacao.natureza_operacao,
         ind_pres=operacao.indicador_presenca,
         mod_frete=operacao.modalidade_frete,
         forma_pagamento=operacao.forma_pagamento,
         informacoes_complementares=operacao.informacoes_complementares,
         responsavel_tecnico=responsavel_tecnico,
+        modelo=modelo,
+        id_csc=empresa.nfce_id_csc if nfce else None,
+        csc=csc if nfce else None,
     )
