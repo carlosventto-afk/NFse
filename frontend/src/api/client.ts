@@ -20,6 +20,25 @@ export function limparToken(): void {
   localStorage.removeItem(CHAVE_TOKEN);
 }
 
+/** `detail` do FastAPI vira texto legivel: string como veio; lista de strings
+ * (erros de negocio) ou de objetos do pydantic (`{loc, msg, ...}`) viram as
+ * mensagens separadas por "; ". Formato desconhecido cai no JSON do corpo. */
+export function mensagemDoDetalhe(corpo: unknown): string {
+  const detalhe = (corpo as { detail?: unknown } | null)?.detail;
+  if (typeof detalhe === "string") return detalhe;
+  if (Array.isArray(detalhe)) {
+    const mensagens = detalhe
+      .map((item) => {
+        if (typeof item === "string") return item;
+        const msg = (item as { msg?: unknown } | null)?.msg;
+        return typeof msg === "string" ? msg : null;
+      })
+      .filter((m): m is string => !!m);
+    if (mensagens.length > 0) return mensagens.join("; ");
+  }
+  return JSON.stringify(corpo);
+}
+
 async function tratarResposta<T>(resposta: Response): Promise<T> {
   if (resposta.status === 401) {
     limparToken();
@@ -29,8 +48,7 @@ async function tratarResposta<T>(resposta: Response): Promise<T> {
   if (!resposta.ok) {
     let detalhe = resposta.statusText;
     try {
-      const corpo = await resposta.json();
-      detalhe = corpo.detail ?? JSON.stringify(corpo);
+      detalhe = mensagemDoDetalhe(await resposta.json());
     } catch {
       // corpo nao era JSON, mantem o statusText
     }
