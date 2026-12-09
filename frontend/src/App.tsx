@@ -42,7 +42,8 @@ export default function App() {
               <Route path="/clientes" element={<ClientesPage />} />
               <Route path="/importar-csv" element={<ImportarCsvPage />} />
               <Route path="/produtos" element={<ProdutosPage />} />
-              <Route path="/emitir-nfe" element={<EmissaoNfePage />} />
+              <Route path="/emitir-nfe" element={<EmissaoNfePage modelo={55} />} />
+              <Route path="/emitir-nfce" element={<EmissaoNfePage key="nfce" modelo={65} />} />
               <Route path="/notas-nfe" element={<NotasNfePage />} />
             </Route>
           </Route>

@@ -9,7 +9,7 @@ import type { DadosItemNfe } from "../api/emissoesNfe";
 import { listarProdutos } from "../api/produtos";
 import type { Cliente, Produto } from "../api/types";
 import ComboBox from "../components/ComboBox";
-import { FRETE, PAGAMENTO, PRESENCA } from "../lib/nfe";
+import { FRETE, PAGAMENTO, PRESENCA, PRESENCA_NFCE } from "../lib/nfe";
 
 type LinhaItem = DadosItemNfe & { chave: string };
 
@@ -28,7 +28,14 @@ function formatarDocumento(doc: string | null): string | undefined {
     : doc.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
 }
 
-export default function EmissaoNfePage() {
+interface Props {
+  // 55 = NF-e (destinatário obrigatório); 65 = NFC-e (cupom ao consumidor, cliente opcional).
+  modelo: 55 | 65;
+}
+
+export default function EmissaoNfePage({ modelo }: Props) {
+  const nfce = modelo === 65;
+  const nomeNota = nfce ? "NFC-e" : "NF-e";
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -38,7 +45,7 @@ export default function EmissaoNfePage() {
   const [naturezaOperacao, setNaturezaOperacao] = useState("VENDA DE MERCADORIA");
   const [presenca, setPresenca] = useState(1);
   const [frete, setFrete] = useState(9);
-  const [pagamento, setPagamento] = useState("17");
+  const [pagamento, setPagamento] = useState(nfce ? "01" : "17");
   const [informacoes, setInformacoes] = useState("");
 
   const [enviando, setEnviando] = useState(false);
@@ -60,10 +67,10 @@ export default function EmissaoNfePage() {
   // interestadual automaticamente -- usa o melhor indicio que a tela tem:
   // destinatario sem inscricao estadual (nao contribuinte) e quando o DIFAL
   // mais tipicamente se aplica.
-  const mostrarAliquotaDifal = Boolean(clienteSelecionado && !clienteSelecionado.inscricao_estadual);
+  const mostrarAliquotaDifal = !nfce && Boolean(clienteSelecionado && !clienteSelecionado.inscricao_estadual);
   // A NF-e exige o endereço completo do destinatário; avisar antes de emitir
   // poupa uma nota recusada.
-  const faltasEndereco = clienteSelecionado
+  const faltasEndereco = clienteSelecionado && !nfce
     ? ([
         ["logradouro", clienteSelecionado.logradouro], ["número", clienteSelecionado.numero],
         ["bairro", clienteSelecionado.bairro], ["município", clienteSelecionado.municipio_ibge],
@@ -100,7 +107,7 @@ export default function EmissaoNfePage() {
   );
 
   async function enviar() {
-    if (!clienteId) {
+    if (!clienteId && !nfce) {
       setErro("Selecione o destinatário da nota.");
       return;
     }
@@ -113,15 +120,16 @@ export default function EmissaoNfePage() {
     setEnviando(true);
     try {
       const emissao = await criarEmissaoNfe({
+        modelo,
         cliente_id: clienteId,
         itens: itens.map(({ chave: _chave, ...resto }) => resto),
         natureza_operacao: naturezaOperacao,
         indicador_presenca: presenca,
-        modalidade_frete: frete,
+        modalidade_frete: nfce ? 9 : frete,
         forma_pagamento: pagamento,
         informacoes_complementares: informacoes,
       });
-      setSucesso(`NF-e ${emissao.serie}/${emissao.numero} criada e enviada para emissão.`);
+      setSucesso(`${nomeNota} ${emissao.serie}/${emissao.numero} criada e enviada para emissão.`);
       setClienteId(null);
       setItens([linhaVazia()]);
       setInformacoes("");
@@ -135,8 +143,10 @@ export default function EmissaoNfePage() {
   return (
     <div className="pagina-emissao">
       <CabecalhoPagina
-        titulo="Emitir NF-e"
-        descricao={<>Nota fiscal de mercadorias (modelo 55). A nota entra na fila normal de emissão; acompanhe em <Link to="/notas-nfe">Notas NF-e</Link>.</>}
+        titulo={`Emitir ${nomeNota}`}
+        descricao={nfce
+          ? <>Cupom fiscal eletrônico (modelo 65) para venda ao consumidor final, dentro do estado. Acompanhe em <Link to="/notas-nfe">Notas NF-e</Link>.</>
+          : <>Nota fiscal de mercadorias (modelo 55). A nota entra na fila normal de emissão; acompanhe em <Link to="/notas-nfe">Notas NF-e</Link>.</>}
       />
 
       {sucesso && (
@@ -148,9 +158,11 @@ export default function EmissaoNfePage() {
       )}
 
       <section className="secao-emissao">
-        <h2>Destinatário</h2>
+        <h2>{nfce ? "Consumidor" : "Destinatário"}</h2>
         <div className="form-linha">
-          <label htmlFor="cliente">Cliente</label>
+          <label htmlFor="cliente">
+            Cliente{nfce && <span className="exemplo-campo">opcional</span>}
+          </label>
           <ComboBox
             id="cliente"
             itens={clientes.map((c) => ({
@@ -160,6 +172,9 @@ export default function EmissaoNfePage() {
             aoSelecionar={setClienteId}
             marcador={carregando ? "Carregando clientes..." : "Buscar cliente por nome ou CPF/CNPJ"}
           />
+          {nfce && !clienteSelecionado && (
+            <span className="ajuda">Sem cliente, o cupom sai para consumidor não identificado.</span>
+          )}
         </div>
 
         {clienteSelecionado && (
@@ -187,7 +202,7 @@ export default function EmissaoNfePage() {
             <Link to="/clientes" className="acao-texto botao-link faixa-acao">Completar cadastro</Link>
           </div>
         )}
-        {!carregando && clientes.length === 0 && (
+        {!nfce && !carregando && clientes.length === 0 && (
           <p className="ajuda">
             Nenhum cliente cadastrado ainda. Cadastre um em <Link to="/clientes">Clientes</Link>.
           </p>
@@ -286,7 +301,7 @@ export default function EmissaoNfePage() {
           <div className="form-linha">
             <label htmlFor="presenca">Como foi a venda</label>
             <select id="presenca" value={presenca} onChange={(e) => setPresenca(Number(e.target.value))}>
-              {PRESENCA.map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
+              {(nfce ? PRESENCA_NFCE : PRESENCA).map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
             </select>
           </div>
           <div className="form-linha">
@@ -295,12 +310,14 @@ export default function EmissaoNfePage() {
               {PAGAMENTO.map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
             </select>
           </div>
-          <div className="form-linha">
-            <label htmlFor="frete">Frete</label>
-            <select id="frete" value={frete} onChange={(e) => setFrete(Number(e.target.value))}>
-              {FRETE.map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
-            </select>
-          </div>
+          {!nfce && (
+            <div className="form-linha">
+              <label htmlFor="frete">Frete</label>
+              <select id="frete" value={frete} onChange={(e) => setFrete(Number(e.target.value))}>
+                {FRETE.map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
+              </select>
+            </div>
+          )}
           <div className="form-linha campo-largo">
             <label htmlFor="informacoes">Informações complementares <span className="exemplo-campo">opcional</span></label>
             <textarea
@@ -314,7 +331,7 @@ export default function EmissaoNfePage() {
 
       <div className="barra-salvar">
         <button type="button" disabled={enviando || produtos.length === 0} onClick={enviar}>
-          {enviando ? "Emitindo…" : "Emitir NF-e"}
+          {enviando ? "Emitindo…" : `Emitir ${nomeNota}`}
         </button>
         <span className="ajuda">Total estimado <strong className="num" style={{ color: "var(--grafite)" }}>{formatarMoeda(total)}</strong></span>
         {erro && <span className="erro" role="alert">{erro}</span>}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Building2, ChevronDown, ChevronsLeft, ChevronsRight, FilePlus2, FileText, LayoutDashboard,
-  Menu, PackagePlus, Package, Search, Settings, Tag, Upload, Users, type LucideIcon,
+  Menu, PackagePlus, Package, Receipt, Search, Settings, Tag, Upload, Users, type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { obterEmpresaAtiva } from "../api/empresas";
@@ -31,6 +31,7 @@ const GRUPOS_NAV: ItemNav[][] = [
   [
     { to: "/notas-nfe", label: "Notas NF-e", icone: Package, termos: "mercadoria danfe" },
     { to: "/emitir-nfe", label: "Emitir NF-e", icone: PackagePlus, termos: "mercadoria nova" },
+    { to: "/emitir-nfce", label: "Emitir NFC-e", icone: Receipt, termos: "cupom consumidor balcao" },
     { to: "/produtos", label: "Produtos", icone: Tag, termos: "ncm cfop combustivel anp" },
   ],
   [

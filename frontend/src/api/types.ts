@@ -106,7 +106,8 @@ export interface ItemEmissaoNfe {
 
 export interface EmissaoNfe {
   id: string;
-  cliente_id: string;
+  modelo: 55 | 65;
+  cliente_id: string | null;
   status: string;
   serie: string;
   numero: number;

@@ -52,6 +52,10 @@ function dataHora(iso: string): string {
   return new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
+function prefixoArquivo(emissao: EmissaoNfe): string {
+  return emissao.modelo === 65 ? "NFCe" : "NFe";
+}
+
 export default function NotasNfePage() {
   const [emissoes, setEmissoes] = useState<EmissaoNfe[]>([]);
   const [clientes, setClientes] = useState<Map<string, Cliente>>(new Map());
@@ -158,7 +162,10 @@ export default function NotasNfePage() {
               <tbody>
                 {visiveis.map((emissao) => (
                   <tr key={emissao.id}>
-                    <td className="num">{emissao.serie}/{emissao.numero}</td>
+                    <td className="num">
+                      {emissao.serie}/{emissao.numero}
+                      {emissao.modelo === 65 && <span className="etiqueta-neutra" style={{ marginLeft: "0.4rem" }}>NFC-e</span>}
+                    </td>
                     <td>
                       <PilulaStatus status={emissao.status} />
                       {emissao.proxima_tentativa_em && (
@@ -168,7 +175,11 @@ export default function NotasNfePage() {
                         </div>
                       )}
                     </td>
-                    <td>{clientes.get(emissao.cliente_id)?.nome ?? "—"}</td>
+                    <td>
+                      {emissao.cliente_id
+                        ? clientes.get(emissao.cliente_id)?.nome ?? "—"
+                        : <span className="ajuda">Consumidor não identificado</span>}
+                    </td>
                     <td className="num col-secundaria">{dataHora(emissao.criado_em)}</td>
                     <td className="col-valor num">{emissao.itens.length}</td>
                     <td className="col-valor num">{formatarMoeda(valorDaNota(emissao))}</td>
@@ -182,12 +193,12 @@ export default function NotasNfePage() {
                       <div className="celula-acoes">
                         {emissao.status === "autorizada" && (
                           <>
-                            <button className="secundario" onClick={() => baixar(urlPdfNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.pdf`)}>
+                            <button className="secundario" onClick={() => baixar(urlPdfNfe(emissao.id), `${prefixoArquivo(emissao)}_${emissao.serie}_${emissao.numero}.pdf`)}>
                               DANFE
                             </button>
                             <MenuAcoes
                               itens={[
-                                { rotulo: "Baixar XML", onClick: () => baixar(urlXmlNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.xml`) },
+                                { rotulo: "Baixar XML", onClick: () => baixar(urlXmlNfe(emissao.id), `${prefixoArquivo(emissao)}_${emissao.serie}_${emissao.numero}.xml`) },
                                 { rotulo: "Copiar chave de acesso", onClick: () => navigator.clipboard?.writeText(emissao.chave_acesso ?? "") },
                                 { rotulo: "Cancelar nota", perigo: true, onClick: () => setCancelandoId(emissao.id) },
                               ]}
@@ -195,7 +206,7 @@ export default function NotasNfePage() {
                           </>
                         )}
                         {emissao.status === "rejeitada" && (
-                          <button className="secundario" onClick={() => baixar(urlXmlNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.xml`)}>
+                          <button className="secundario" onClick={() => baixar(urlXmlNfe(emissao.id), `${prefixoArquivo(emissao)}_${emissao.serie}_${emissao.numero}.xml`)}>
                             XML
                           </button>
                         )}
@@ -210,10 +221,10 @@ export default function NotasNfePage() {
                         {emissao.status === "cancelada" && (
                           <MenuAcoes
                             itens={[
-                              { rotulo: "Baixar XML da nota", onClick: () => baixar(urlXmlNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}.xml`) },
+                              { rotulo: "Baixar XML da nota", onClick: () => baixar(urlXmlNfe(emissao.id), `${prefixoArquivo(emissao)}_${emissao.serie}_${emissao.numero}.xml`) },
                               {
                                 rotulo: "Baixar comprovante do cancelamento",
-                                onClick: () => baixar(urlXmlCancelamentoNfe(emissao.id), `NFe_${emissao.serie}_${emissao.numero}_cancelamento.xml`),
+                                onClick: () => baixar(urlXmlCancelamentoNfe(emissao.id), `${prefixoArquivo(emissao)}_${emissao.serie}_${emissao.numero}_cancelamento.xml`),
                               },
                             ]}
                           />

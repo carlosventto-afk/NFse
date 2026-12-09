@@ -24,6 +24,7 @@ async function mockarApi(page: Page) {
     }
     if (caminho === "/api/empresas/numeracao") return json(route, fx.NUMERACAO);
     if (caminho === "/api/empresas/numeracao-nfe") return json(route, fx.NUMERACAO_NFE);
+    if (caminho === "/api/empresas/numeracao-nfce") return json(route, { serie: "1", proximo_numero: 23 });
     if (caminho.startsWith("/api/dashboard/resumo")) return json(route, fx.DASHBOARD);
     if (caminho === "/api/emissoes/csv/preview" && metodo === "POST") return json(route, fx.PREVIA_IMPORTACAO);
     if (caminho === "/api/emissoes" && metodo === "GET") {
@@ -74,6 +75,7 @@ const TELAS: Array<[string, string]> = [
   ["produtos", "/produtos"],
   ["notas-nfe", "/notas-nfe"],
   ["emitir-nfe", "/emitir-nfe"],
+  ["emitir-nfce", "/emitir-nfce"],
   ["configuracoes", "/editar-empresa"],
   ["cadastro-empresa", "/cadastro-empresa"],
   ["selecionar-empresa", "/selecionar-empresa"],

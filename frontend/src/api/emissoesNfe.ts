@@ -10,7 +10,9 @@ export interface DadosItemNfe {
 }
 
 export interface DadosEmissaoNfe {
-  cliente_id: string;
+  // 55 = NF-e; 65 = NFC-e (cliente opcional).
+  modelo: 55 | 65;
+  cliente_id: string | null;
   itens: DadosItemNfe[];
   natureza_operacao: string;
   indicador_presenca: number;
@@ -30,6 +32,7 @@ export function listarEmissoesNfe(): Promise<EmissaoNfe[]> {
 
 export function criarEmissaoNfe(dados: DadosEmissaoNfe): Promise<EmissaoNfe> {
   return apiFetchJson<EmissaoNfe>("/api/emissoes-nfe", "POST", {
+    modelo: dados.modelo,
     cliente_id: dados.cliente_id,
     itens: dados.itens.map((item) => ({
       produto_id: item.produto_id,

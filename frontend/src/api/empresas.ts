@@ -102,3 +102,11 @@ export function obterNumeracaoNfe(): Promise<Numeracao> {
 export function definirNumeracaoNfe(dados: Numeracao): Promise<Numeracao> {
   return apiFetchJson<Numeracao>("/api/empresas/numeracao-nfe", "PUT", dados);
 }
+
+export function obterNumeracaoNfce(): Promise<Numeracao> {
+  return apiFetch<Numeracao>("/api/empresas/numeracao-nfce");
+}
+
+export function definirNumeracaoNfce(dados: Numeracao): Promise<Numeracao> {
+  return apiFetchJson<Numeracao>("/api/empresas/numeracao-nfce", "PUT", dados);
+}

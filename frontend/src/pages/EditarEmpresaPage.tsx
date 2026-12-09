@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { CircleCheck, PlugZap, TriangleAlert } from "lucide-react";
 import {
-  definirNumeracao, definirNumeracaoNfe, editarEmpresa, obterMinhaEmpresa, obterNumeracao,
-  obterNumeracaoNfe, type DadosEdicaoEmpresa,
+  definirNumeracao, definirNumeracaoNfce, definirNumeracaoNfe, editarEmpresa, obterMinhaEmpresa, obterNumeracao,
+  obterNumeracaoNfce, obterNumeracaoNfe, type DadosEdicaoEmpresa,
 } from "../api/empresas";
 import { testarConexaoSefaz } from "../api/emissoesNfe";
 import type { StatusSefaz } from "../api/types";
@@ -44,6 +44,8 @@ export default function EditarEmpresaPage() {
   const [proximoNumero, setProximoNumero] = useState("");
   const [serieNfe, setSerieNfe] = useState("");
   const [proximoNumeroNfe, setProximoNumeroNfe] = useState("");
+  const [serieNfce, setSerieNfce] = useState("");
+  const [proximoNumeroNfce, setProximoNumeroNfce] = useState("");
   const [pfx, setPfx] = useState<File | null>(null);
   const [forcarReprovisionamento, setForcarReprovisionamento] = useState(false);
   const [certificadoValidoAte, setCertificadoValidoAte] = useState<string | null>(null);
@@ -59,8 +61,8 @@ export default function EditarEmpresaPage() {
   const [cscConfigurado, setCscConfigurado] = useState(false);
 
   useEffect(() => {
-    Promise.all([obterMinhaEmpresa(), obterNumeracao(), obterNumeracaoNfe()])
-      .then(([empresa, numeracao, numeracaoNfe]) => {
+    Promise.all([obterMinhaEmpresa(), obterNumeracao(), obterNumeracaoNfe(), obterNumeracaoNfce()])
+      .then(([empresa, numeracao, numeracaoNfe, numeracaoNfce]) => {
         setDados({
           cnpj: empresa.cnpj,
           inscricao_municipal: empresa.inscricao_municipal ?? "",
@@ -103,6 +105,8 @@ export default function EditarEmpresaPage() {
         setProximoNumero(String(numeracao.proximo_numero));
         setSerieNfe(numeracaoNfe.serie);
         setProximoNumeroNfe(String(numeracaoNfe.proximo_numero));
+        setSerieNfce(numeracaoNfce.serie);
+        setProximoNumeroNfce(String(numeracaoNfce.proximo_numero));
       })
       .catch((e) => setErro(e instanceof Error ? e.message : "Não foi possível carregar a empresa"))
       .finally(() => setCarregando(false));
@@ -165,6 +169,9 @@ export default function EditarEmpresaPage() {
         const numeracaoNfe = await definirNumeracaoNfe({ serie: serieNfe, proximo_numero: Number(proximoNumeroNfe) });
         setSerieNfe(numeracaoNfe.serie);
         setProximoNumeroNfe(String(numeracaoNfe.proximo_numero));
+        const numeracaoNfce = await definirNumeracaoNfce({ serie: serieNfce, proximo_numero: Number(proximoNumeroNfce) });
+        setSerieNfce(numeracaoNfce.serie);
+        setProximoNumeroNfce(String(numeracaoNfce.proximo_numero));
         setSucesso(
           reprovisionou
             ? "Empresa reprovisionada na Spedy com uma chave nova, e numeração atualizada."
@@ -172,7 +179,7 @@ export default function EditarEmpresaPage() {
         );
       } catch (eNumeracaoNfe) {
         setErro(
-          "Os dados da empresa e a numeração da NFS-e foram salvos, mas a numeração da NF-e não pôde "
+          "Os dados da empresa e a numeração da NFS-e foram salvos, mas a numeração da NF-e/NFC-e não pôde "
           + "ser atualizada: " + (eNumeracaoNfe instanceof Error ? eNumeracaoNfe.message : "erro desconhecido"),
         );
       }
@@ -489,6 +496,21 @@ export default function EditarEmpresaPage() {
                   value={dados.nfce_csc} onChange={(e) => atualizar("nfce_csc", e.target.value.trim())}
                 />
                 {cscConfigurado && <span className="ajuda">CSC salvo para o ID {dados.nfce_id_csc}.</span>}
+              </div>
+              <div className="form-linha">
+                <label htmlFor="serie_nfce">Série da NFC-e</label>
+                <input
+                  id="serie_nfce" required maxLength={3} value={serieNfce}
+                  onChange={(e) => setSerieNfce(e.target.value)}
+                />
+              </div>
+              <div className="form-linha">
+                <label htmlFor="proximo_numero_nfce">Próximo número da NFC-e</label>
+                <input
+                  id="proximo_numero_nfce" type="number" min={1} required
+                  value={proximoNumeroNfce} onChange={(e) => setProximoNumeroNfce(e.target.value)}
+                />
+                <span className="ajuda">Sequência própria, separada da NF-e. Continue de onde o sistema anterior parou.</span>
               </div>
             </div>
           </div>

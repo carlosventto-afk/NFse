@@ -44,6 +44,12 @@ export const PRESENCA: Array<[number, string]> = [
   [9, "Outro, não presencial"],
 ];
 
+// NFC-e: só venda presencial ou entrega em domicílio.
+export const PRESENCA_NFCE: Array<[number, string]> = [
+  [1, "Presencial, na loja"],
+  [4, "Entrega em domicílio"],
+];
+
 export const FRETE: Array<[number, string]> = [
   [9, "Sem frete"],
   [0, "Por conta de quem vende"],

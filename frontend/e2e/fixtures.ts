@@ -210,7 +210,8 @@ export const EMISSOES_NFE = [
   ["erro_cancelamento", 83, "c3"],
 ].map(([status, numero, cliente], i) => ({
   id: `n${i}`,
-  cliente_id: cliente,
+  modelo: i === 1 ? 65 : 55,
+  cliente_id: i === 1 ? null : cliente,
   status,
   serie: "1",
   numero,
