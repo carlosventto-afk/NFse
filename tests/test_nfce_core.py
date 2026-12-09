@@ -102,15 +102,14 @@ def test_nfe_modelo_55_continua_sem_infnfesupl():
 @pytest.mark.parametrize("ambiente,host", [
     ("homologacao", "nfce-homologacao.svrs.rs.gov.br"), ("producao", "nfce.svrs.rs.gov.br"),
 ])
-def test_amapa_e_para_usam_o_svrs_da_nfce(ambiente, host):
-    for uf in ("AP", "PA"):
-        assert host in url_servico(uf, ambiente, "autorizacao", modelo=65)
-        assert host in url_servico(uf, ambiente, "recepcao_evento", modelo=65)
+def test_amapa_usa_o_svrs_da_nfce(ambiente, host):
+    assert host in url_servico("AP", ambiente, "autorizacao", modelo=65)
+    assert host in url_servico("AP", ambiente, "recepcao_evento", modelo=65)
     assert "nfce" not in url_servico("AP", ambiente, "autorizacao")  # modelo 55 inalterado
 
 
 def test_uf_sem_nfce_configurada_e_recusada_com_mensagem():
     with pytest.raises(ValueError, match="NFC-e"):
-        url_servico("MG", "producao", "autorizacao", modelo=65)
+        url_servico("PA", "producao", "autorizacao", modelo=65)
     with pytest.raises(ValueError, match="NFC-e"):
         urls_qrcode_nfce("MG", "producao")

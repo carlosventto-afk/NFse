@@ -232,24 +232,15 @@ _SVRS_NFCE = {
         "recepcao_evento": "https://nfce-homologacao.svrs.rs.gov.br/ws/recepcaoevento/recepcaoevento4.asmx",
     },
 }
-URLS_NFCE_POR_UF: dict[str, dict[str, dict[str, str]]] = {"AP": _SVRS_NFCE, "PA": _SVRS_NFCE}
+# PA ficou de fora: a URL de consulta publicada pelo ENCAT é da versão 1 do QR Code
+# e passa do limite de 85 caracteres da urlChave -- falta a URL vigente.
+URLS_NFCE_POR_UF: dict[str, dict[str, dict[str, str]]] = {"AP": _SVRS_NFCE}
 
 # (URL do QR Code, URL de consulta por chave) por UF e ambiente.
 QRCODE_NFCE_POR_UF: dict[str, dict[str, tuple[str, str]]] = {
     "AP": {
         "producao": ("https://www.sefaz.ap.gov.br/nfce/nfcep.php", "http://www.sefaz.ap.gov.br/nfce/consulta"),
         "homologacao": ("https://www.sefaz.ap.gov.br/nfcehml/nfce.php", "http://www.sefaz.ap.gov.br/nfce/consulta"),
-    },
-    # PA: endereços do ENCAT, ainda não conferidos com nota real.
-    "PA": {
-        "producao": (
-            "https://appnfc.sefa.pa.gov.br/portal/view/consultas/nfce/nfceForm.seam",
-            "https://appnfc.sefa.pa.gov.br/portal/view/consultas/nfce/consultanfce.seam",
-        ),
-        "homologacao": (
-            "https://appnfc.sefa.pa.gov.br/portal-homologacao/view/consultas/nfce/nfceForm.seam",
-            "https://appnfc.sefa.pa.gov.br/portal-homologacao/view/consultas/nfce/consultanfce.seam",
-        ),
     },
 }
 
