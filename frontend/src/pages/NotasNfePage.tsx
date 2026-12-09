@@ -193,8 +193,12 @@ export default function NotasNfePage() {
                       <div className="celula-acoes">
                         {emissao.status === "autorizada" && (
                           <>
-                            <button className="secundario" onClick={() => baixar(urlPdfNfe(emissao.id), `${prefixoArquivo(emissao)}_${emissao.serie}_${emissao.numero}.pdf`)}>
-                              DANFE
+                            <button
+                              className="secundario"
+                              title={emissao.modelo === 65 ? "Cupom de 80 mm para impressora térmica" : undefined}
+                              onClick={() => baixar(urlPdfNfe(emissao.id), `${prefixoArquivo(emissao)}_${emissao.serie}_${emissao.numero}.pdf`)}
+                            >
+                              {emissao.modelo === 65 ? "Cupom" : "DANFE"}
                             </button>
                             <MenuAcoes
                               itens={[
