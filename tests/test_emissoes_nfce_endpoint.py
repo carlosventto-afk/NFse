@@ -125,16 +125,18 @@ async def test_numeracao_da_nfce_e_independente_da_nfe(db_session):
 
 
 @pytest.mark.asyncio
-async def test_pdf_da_nfce_sem_cliente_sai_com_qr_code(db_session):
+async def test_pdf_da_nfce_e_o_cupom_de_80_mm(db_session):
+    from io import BytesIO
+
+    from pypdf import PdfReader
+    from reportlab.lib.units import mm
+
     from app.models import ItemEmissaoNfe, StatusEmissao
+    from tests.test_danfe_nfce import _proc
 
     empresa, token = await _empresa_com_csc(db_session)
     produto = await _criar_produto(db_session, empresa)
-    nfce = (
-        '<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFeSupl>'
-        "<qrCode>https://www.sefaz.ap.gov.br/nfcehml/nfce.php?p=1|2|2|1|ABC</qrCode>"
-        "<urlChave>http://www.sefaz.ap.gov.br/nfce/consulta</urlChave></infNFeSupl></NFe></nfeProc>"
-    ).encode()
+    nfce = _proc()
     emissao = EmissaoNfe(empresa_id=empresa.id, modelo=65, serie="1", numero=3,
                          status=StatusEmissao.autorizada, xml_nfe=nfce)
     db_session.add(emissao)
@@ -150,3 +152,6 @@ async def test_pdf_da_nfce_sem_cliente_sai_com_qr_code(db_session):
     assert resposta.status_code == 200, resposta.text
     assert resposta.content.startswith(b"%PDF")
     assert 'NFCe_1_3.pdf' in resposta.headers["content-disposition"]
+    pagina = PdfReader(BytesIO(resposta.content)).pages[0]
+    assert abs(float(pagina.mediabox.width) - 80 * mm) < 0.5
+    assert "CONSUMIDOR NÃO IDENTIFICADO" in pagina.extract_text()

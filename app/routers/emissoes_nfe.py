@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.nfe_builder import _arredondar
 from app.config import get_settings
 from app.crypto import decifrar
+from app.danfe_nfce import gerar_danfe_nfce
 from app.danfe_nfe import gerar_danfe_fallback
 from app.db import get_db
 from app.models import Cliente, EmissaoNfe, Empresa, ItemEmissaoNfe, Produto, StatusEmissao
@@ -243,7 +244,11 @@ async def baixar_pdf_nfe(
         select(ItemEmissaoNfe).where(ItemEmissaoNfe.emissao_nfe_id == emissao.id).order_by(ItemEmissaoNfe.id)
     )).scalars().all()
     itens = [(item, await session.get(Produto, item.produto_id)) for item in itens_db]
-    pdf = gerar_danfe_fallback(emissao, empresa, cliente, itens)
+    if emissao.modelo == 65 and emissao.xml_nfe:
+        # Cupom de 80 mm para impressora térmica, montado do XML autorizado.
+        pdf = gerar_danfe_nfce(emissao.xml_nfe)
+    else:
+        pdf = gerar_danfe_fallback(emissao, empresa, cliente, itens)
     prefixo = "NFCe" if emissao.modelo == 65 else "NFe"
     return Response(
         content=pdf, media_type="application/pdf",
