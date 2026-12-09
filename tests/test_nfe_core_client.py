@@ -193,3 +193,17 @@ def test_montar_proc_junta_documento_e_retorno_sem_declaracoes_internas():
 def test_sem_certificado_e_sem_transport_recusa():
     with pytest.raises(ValueError, match="certificado"):
         SefazClient()
+
+
+async def test_nfce_vai_para_o_servidor_da_nfce_em_todos_os_servicos():
+    gravador = _Gravador(_ret_envi())
+    cliente = gravador.cliente()
+    await cliente.autorizar(b"<NFe/>", "AP", AmbienteEnum.homologacao, modelo=65)
+    with pytest.raises(SefazTransporteError):  # resposta enlatada é de autorização; só a URL importa
+        await cliente.consultar_protocolo(CHAVE, "AP", AmbienteEnum.homologacao, modelo=65)
+    urls = [str(r.url) for r in gravador.requisicoes]
+    assert urls == [
+        url_servico("AP", "homologacao", "autorizacao", modelo=65),
+        url_servico("AP", "homologacao", "consulta_protocolo", modelo=65),
+    ]
+    assert all("nfce-homologacao.svrs" in u for u in urls)

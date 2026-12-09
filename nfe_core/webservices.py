@@ -211,6 +211,64 @@ URLS_POR_AUTORIZADOR: dict[str, dict[str, dict[str, str]]] = {
 }
 
 
+# --- NFC-e (modelo 65) ---
+#
+# Fonte: portal da NFC-e do ENCAT (nfce.encat.org/desenvolvedor), capturado
+# em 2026-12-08, e a NFC-e real autorizada do cliente no Amapá (qrCode e
+# urlChave de produção). Só entram UFs conferidas; as demais recusam com
+# mensagem clara em vez de arriscar rejeição por endereço errado (a SEFAZ
+# confere a URL do QR Code e a urlChave).
+_SVRS_NFCE = {
+    "producao": {
+        "autorizacao": "https://nfce.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+        "consulta_protocolo": "https://nfce.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+        "status_servico": "https://nfce.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+        "recepcao_evento": "https://nfce.svrs.rs.gov.br/ws/recepcaoevento/recepcaoevento4.asmx",
+    },
+    "homologacao": {
+        "autorizacao": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+        "consulta_protocolo": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+        "status_servico": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+        "recepcao_evento": "https://nfce-homologacao.svrs.rs.gov.br/ws/recepcaoevento/recepcaoevento4.asmx",
+    },
+}
+URLS_NFCE_POR_UF: dict[str, dict[str, dict[str, str]]] = {"AP": _SVRS_NFCE, "PA": _SVRS_NFCE}
+
+# (URL do QR Code, URL de consulta por chave) por UF e ambiente.
+QRCODE_NFCE_POR_UF: dict[str, dict[str, tuple[str, str]]] = {
+    "AP": {
+        "producao": ("https://www.sefaz.ap.gov.br/nfce/nfcep.php", "http://www.sefaz.ap.gov.br/nfce/consulta"),
+        "homologacao": ("https://www.sefaz.ap.gov.br/nfcehml/nfce.php", "http://www.sefaz.ap.gov.br/nfce/consulta"),
+    },
+    # PA: endereços do ENCAT, ainda não conferidos com nota real.
+    "PA": {
+        "producao": (
+            "https://appnfc.sefa.pa.gov.br/portal/view/consultas/nfce/nfceForm.seam",
+            "https://appnfc.sefa.pa.gov.br/portal/view/consultas/nfce/consultanfce.seam",
+        ),
+        "homologacao": (
+            "https://appnfc.sefa.pa.gov.br/portal-homologacao/view/consultas/nfce/nfceForm.seam",
+            "https://appnfc.sefa.pa.gov.br/portal-homologacao/view/consultas/nfce/consultanfce.seam",
+        ),
+    },
+}
+
+
+def _uf_nfce(uf: str) -> str:
+    sigla = (uf or "").strip().upper()
+    if sigla not in URLS_NFCE_POR_UF:
+        raise ValueError(
+            f"emissão de NFC-e ainda não configurada para a UF '{uf}' "
+            f"(disponível em: {', '.join(sorted(URLS_NFCE_POR_UF))})"
+        )
+    return sigla
+
+
+def urls_qrcode_nfce(uf: str, ambiente: str) -> tuple[str, str]:
+    """(URL base do QR Code, URL de consulta por chave) da NFC-e na UF."""
+    return QRCODE_NFCE_POR_UF[_uf_nfce(uf)][ambiente]
+
+
 def autorizador_da_uf(uf: str) -> str:
     sigla = (uf or "").strip().upper()
     if sigla not in AUTORIZADOR_POR_UF:
@@ -218,12 +276,17 @@ def autorizador_da_uf(uf: str) -> str:
     return AUTORIZADOR_POR_UF[sigla]
 
 
-def url_servico(uf: str, ambiente: str, servico: str) -> str:
-    """URL de POST do serviço SOAP para a UF do emitente no ambiente dado."""
+def url_servico(uf: str, ambiente: str, servico: str, modelo: int = 55) -> str:
+    """URL de POST do serviço SOAP para a UF do emitente no ambiente dado.
+
+    NFC-e (modelo 65) usa servidores próprios (ex.: nfce.svrs), não os da NF-e."""
     if servico not in SERVICOS:
         raise ValueError(f"serviço desconhecido: {servico}")
     if ambiente not in ("producao", "homologacao"):
         raise ValueError(f"ambiente desconhecido: {ambiente}")
-    url = URLS_POR_AUTORIZADOR[autorizador_da_uf(uf)][ambiente][servico]
+    if modelo == 65:
+        url = URLS_NFCE_POR_UF[_uf_nfce(uf)][ambiente][servico]
+    else:
+        url = URLS_POR_AUTORIZADOR[autorizador_da_uf(uf)][ambiente][servico]
     partes = urlsplit(url)
     return urlunsplit((partes.scheme, partes.netloc, partes.path, "", ""))

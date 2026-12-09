@@ -207,9 +207,11 @@ class SefazClient:
             return httpx.AsyncClient(transport=self._transport, timeout=_TIMEOUT_SEGUNDOS)
         return httpx.AsyncClient(verify=self._tls, timeout=_TIMEOUT_SEGUNDOS)
 
-    async def _chamar(self, uf: str, ambiente: AmbienteEnum, servico: str, corpo: bytes) -> bytes:
+    async def _chamar(
+        self, uf: str, ambiente: AmbienteEnum, servico: str, corpo: bytes, modelo: int = 55,
+    ) -> bytes:
         servico_wsdl, operacao = _OPERACOES[servico]
-        url = url_servico(uf, AmbienteEnum(ambiente).value, servico)
+        url = url_servico(uf, AmbienteEnum(ambiente).value, servico, modelo=modelo)
         acao = f"{_WSDL_NS}{servico_wsdl}/{operacao}"
         try:
             async with self._http() as http:
@@ -226,14 +228,16 @@ class SefazClient:
             )
         return resposta.content
 
-    async def status_servico(self, uf: str, ambiente: AmbienteEnum, c_uf: str) -> RespostaStatus:
+    async def status_servico(
+        self, uf: str, ambiente: AmbienteEnum, c_uf: str, modelo: int = 55,
+    ) -> RespostaStatus:
         """Consulta se o autorizador está em operação (cStat 107). Não emite
         nada: serve para testar certificado, cadeia TLS e endereço."""
         corpo = (
             f'<consStatServ xmlns="{NFE_NS}" versao="4.00"><tpAmb>{_tp_amb(ambiente)}</tpAmb>'
             f"<cUF>{c_uf}</cUF><xServ>STATUS</xServ></consStatServ>"
         ).encode()
-        conteudo = await self._chamar(uf, ambiente, "status_servico", corpo)
+        conteudo = await self._chamar(uf, ambiente, "status_servico", corpo, modelo)
         ret = _ler_retorno(conteudo, "retConsStatServ")
         c_stat = _texto(ret, "cStat")
         return RespostaStatus(
@@ -241,29 +245,35 @@ class SefazClient:
             bruta=conteudo.decode("utf-8", "replace"),
         )
 
-    async def autorizar(self, xml_nfe_assinado: bytes, uf: str, ambiente: AmbienteEnum) -> RespostaAutorizacao:
-        """Envia UMA NF-e assinada em lote síncrono (indSinc=1)."""
+    async def autorizar(
+        self, xml_nfe_assinado: bytes, uf: str, ambiente: AmbienteEnum, modelo: int = 55,
+    ) -> RespostaAutorizacao:
+        """Envia UMA NF-e/NFC-e assinada em lote síncrono (indSinc=1)."""
         corpo = (
             f'<enviNFe xmlns="{NFE_NS}" versao="4.00"><idLote>{_id_lote()}</idLote><indSinc>1</indSinc>'
         ).encode() + _sem_declaracao(xml_nfe_assinado) + b"</enviNFe>"
-        conteudo = await self._chamar(uf, ambiente, "autorizacao", corpo)
+        conteudo = await self._chamar(uf, ambiente, "autorizacao", corpo, modelo)
         ret = _ler_retorno(conteudo, "retEnviNFe")
         return _resposta_com_protocolo(RespostaAutorizacao, ret, conteudo)
 
-    async def consultar_protocolo(self, chave_acesso: str, uf: str, ambiente: AmbienteEnum) -> RespostaConsulta:
+    async def consultar_protocolo(
+        self, chave_acesso: str, uf: str, ambiente: AmbienteEnum, modelo: int = 55,
+    ) -> RespostaConsulta:
         corpo = (
             f'<consSitNFe xmlns="{NFE_NS}" versao="4.00"><tpAmb>{_tp_amb(ambiente)}</tpAmb>'
             f"<xServ>CONSULTAR</xServ><chNFe>{chave_acesso}</chNFe></consSitNFe>"
         ).encode()
-        conteudo = await self._chamar(uf, ambiente, "consulta_protocolo", corpo)
+        conteudo = await self._chamar(uf, ambiente, "consulta_protocolo", corpo, modelo)
         ret = _ler_retorno(conteudo, "retConsSitNFe")
         resposta = _resposta_com_protocolo(RespostaConsulta, ret, conteudo)
         # 101 = cancelamento homologado; 151 = cancelamento fora de prazo homologado.
         resposta.cancelada = _texto(ret, "cStat") in ("101", "151")
         return resposta
 
-    async def registrar_evento(self, env_evento_assinado: bytes, uf: str, ambiente: AmbienteEnum) -> RespostaEvento:
-        conteudo = await self._chamar(uf, ambiente, "recepcao_evento", env_evento_assinado)
+    async def registrar_evento(
+        self, env_evento_assinado: bytes, uf: str, ambiente: AmbienteEnum, modelo: int = 55,
+    ) -> RespostaEvento:
+        conteudo = await self._chamar(uf, ambiente, "recepcao_evento", env_evento_assinado, modelo)
         ret = _ler_retorno(conteudo, "retEnvEvento")
         ret_evento = ret.find(f"{{{NFE_NS}}}retEvento")
         inf = ret_evento.find(f"{{{NFE_NS}}}infEvento") if ret_evento is not None else None

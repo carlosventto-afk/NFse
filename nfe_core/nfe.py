@@ -19,13 +19,16 @@ mod(2)="55" + série(3) + número(9) + tpEmis(1) + cNF(8) + DV(1, mod-11).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
 from lxml import etree
+
+from nfe_core.qrcode import montar_qrcode_nfce
+from nfe_core.webservices import urls_qrcode_nfce
 
 NFE_NS = "http://www.portalfiscal.inf.br/nfe"
 
@@ -210,6 +213,13 @@ class NfeData:
     informacoes_complementares: str | None = None
     responsavel_tecnico: ResponsavelTecnico | None = field(default=None)
 
+    # 55 = NF-e, 65 = NFC-e (venda presencial ao consumidor final). Na NFC-e o
+    # destinatário é opcional (dest_cpf_cnpj vazio = consumidor não
+    # identificado), não há endereço obrigatório e o QR Code exige o CSC.
+    modelo: int = 55
+    id_csc: str | None = None
+    csc: str | None = None
+
 
 def _el(parent: etree._Element, tag: str, text: str | None = None) -> etree._Element:
     node = etree.SubElement(parent, f"{{{NFE_NS}}}{tag}")
@@ -253,7 +263,7 @@ def chave_de_acesso(data: NfeData, c_nf: str) -> str:
     numero = str(data.numero).zfill(9)
     tp_emis = "1"  # emissão normal -- sem contingência
 
-    chave_sem_dv = f"{uf}{aamm}{cnpj}55{serie}{numero}{tp_emis}{c_nf_digitos}"
+    chave_sem_dv = f"{uf}{aamm}{cnpj}{data.modelo}{serie}{numero}{tp_emis}{c_nf_digitos}"
     return chave_sem_dv + _dv_mod11(chave_sem_dv)
 
 
@@ -646,8 +656,13 @@ def build_nfe_xml(data: NfeData) -> bytes:
             f"CNPJ do emitente inválido: '{data.emit_cnpj}' tem {len(emit_doc)} dígitos, "
             "precisa ter exatamente 14"
         )
+    if data.modelo not in (55, 65):
+        raise ValueError(f"modelo de nota inválido: {data.modelo} (55 = NF-e, 65 = NFC-e)")
+    nfce = data.modelo == 65
     dest_doc = _digits(data.dest_cpf_cnpj)
-    if len(dest_doc) not in (11, 14):
+    if nfce and not dest_doc:
+        pass  # consumidor não identificado
+    elif len(dest_doc) not in (11, 14):
         raise ValueError(
             f"CPF/CNPJ do destinatário inválido: '{data.dest_cpf_cnpj}' tem "
             f"{len(dest_doc)} dígitos, precisa ter 11 (CPF) ou 14 (CNPJ)"
@@ -662,7 +677,7 @@ def build_nfe_xml(data: NfeData) -> bytes:
             "razão social e endereço completo do emitente são obrigatórios na NF-e "
             "(preencha nas configurações da empresa)"
         )
-    if data.dest_endereco is None:
+    if data.dest_endereco is None and not nfce:
         raise ValueError(
             "endereço completo do destinatário é obrigatório na NF-e (preencha no cadastro do cliente)"
         )
@@ -676,6 +691,14 @@ def build_nfe_xml(data: NfeData) -> bytes:
     dest_ie = (data.dest_ie or "").strip() or None
     dest_contribuinte = dest_ie is not None
     difal = interestadual and not dest_contribuinte
+    if nfce:
+        if interestadual:
+            raise ValueError("NFC-e é só para venda dentro do estado; para outro estado emita NF-e (modelo 55)")
+        if dest_contribuinte:
+            raise ValueError("NFC-e é para consumidor final: destinatário com inscrição estadual exige NF-e")
+        # QR Code calculado antes, para falhar cedo se faltar o CSC.
+        url_qrcode, url_chave = urls_qrcode_nfce(data.emit_uf, "producao" if data.tp_amb == 1 else "homologacao")
+        qrcode = montar_qrcode_nfce(url_qrcode, chave, data.tp_amb, data.id_csc or "", data.csc or "")
 
     root = etree.Element(f"{{{NFE_NS}}}NFe", nsmap={None: NFE_NS})
     inf = etree.SubElement(root, f"{{{NFE_NS}}}infNFe", versao="4.00")
@@ -685,14 +708,14 @@ def build_nfe_xml(data: NfeData) -> bytes:
     _el(ide, "cUF", _digits(data.c_uf_emit).zfill(2))
     _el(ide, "cNF", c_nf)
     _el(ide, "natOp", _limpo(data.nat_op, 60) or "VENDA DE MERCADORIA")
-    _el(ide, "mod", "55")
+    _el(ide, "mod", str(data.modelo))
     _el(ide, "serie", str(int(_digits(data.serie) or "1")))
     _el(ide, "nNF", str(data.numero))
     _el(ide, "dhEmi", data.dh_emi.isoformat(timespec="seconds"))
     _el(ide, "tpNF", "1")                      # 1 = saída
     _el(ide, "idDest", "2" if interestadual else "1")
     _el(ide, "cMunFG", _digits(data.emit_endereco.codigo_municipio))
-    _el(ide, "tpImp", "1")                     # 1 = DANFE retrato
+    _el(ide, "tpImp", "4" if nfce else "1")    # 1 = DANFE retrato, 4 = DANFE NFC-e
     _el(ide, "tpEmis", "1")                    # 1 = emissão normal
     _el(ide, "cDV", chave[-1])
     _el(ide, "tpAmb", str(data.tp_amb))
@@ -718,24 +741,31 @@ def build_nfe_xml(data: NfeData) -> bytes:
     _el(emit, "IE", emit_ie)
     _el(emit, "CRT", str(data.emit_crt))
 
-    dest = _el(inf, "dest")
-    _el(dest, "CPF" if len(dest_doc) == 11 else "CNPJ", dest_doc)
-    # Homologação exige este texto no nome do destinatário (regra da SEFAZ).
-    nome_dest = (
-        "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
-        if data.tp_amb == 2 else _limpo(data.dest_nome, 60)
-    )
-    _el(dest, "xNome", nome_dest)
-    _add_endereco(dest, "enderDest", data.dest_endereco, emitente=False)
-    if dest_contribuinte:
-        _el(dest, "indIEDest", "1")            # 1 = contribuinte de ICMS
-        _el(dest, "IE", _digits(dest_ie))
-    else:
-        _el(dest, "indIEDest", "9")            # 9 = não contribuinte
-    if (data.dest_email or "").strip():
-        _el(dest, "email", _limpo(data.dest_email, 60))
+    if dest_doc:
+        dest = _el(inf, "dest")
+        _el(dest, "CPF" if len(dest_doc) == 11 else "CNPJ", dest_doc)
+        # Homologação exige este texto no nome do destinatário (regra da SEFAZ).
+        nome_dest = (
+            "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
+            if data.tp_amb == 2 else _limpo(data.dest_nome, 60)
+        )
+        if nome_dest:
+            _el(dest, "xNome", nome_dest)
+        if data.dest_endereco is not None:
+            _add_endereco(dest, "enderDest", data.dest_endereco, emitente=False)
+        if dest_contribuinte:
+            _el(dest, "indIEDest", "1")            # 1 = contribuinte de ICMS
+            _el(dest, "IE", _digits(dest_ie))
+        else:
+            _el(dest, "indIEDest", "9")            # 9 = não contribuinte
+        if (data.dest_email or "").strip():
+            _el(dest, "email", _limpo(data.dest_email, 60))
 
-    for item in data.itens:
+    itens = list(data.itens)
+    if nfce and data.tp_amb == 2:
+        # Regra da NFC-e em homologação: o 1º item leva este texto (rejeição 373).
+        itens[0] = replace(itens[0], descricao="NOTA FISCAL EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL")
+    for item in itens:
         _add_det(inf, item, difal)
 
     v_nf = _totais(inf, data.itens)
@@ -760,6 +790,12 @@ def build_nfe_xml(data: NfeData) -> bytes:
         _el(resp, "xContato", _limpo(data.responsavel_tecnico.contato, 60))
         _el(resp, "email", _limpo(data.responsavel_tecnico.email, 60))
         _el(resp, "fone", _digits(data.responsavel_tecnico.telefone))
+
+    if nfce:
+        # infNFeSupl fica fora do infNFe (não entra na assinatura), antes da Signature.
+        supl = _el(root, "infNFeSupl")
+        _el(supl, "qrCode", qrcode)
+        _el(supl, "urlChave", url_chave)
 
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
 
