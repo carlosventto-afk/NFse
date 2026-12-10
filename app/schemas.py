@@ -98,6 +98,16 @@ class RedefinirSenhaIn(BaseModel):
         return v
 
 
+class UsuarioPlanoIn(BaseModel):
+    email: EmailStr = Field(max_length=TAMANHO_EMAIL_USUARIO)
+    plano_id: uuid.UUID
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def email_normalizado(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+
 class UsuarioCriarIn(BaseModel):
     email: EmailStr = Field(max_length=TAMANHO_EMAIL_USUARIO)
     senha: str = Field(min_length=8, max_length=TAMANHO_SENHA_MAX)
@@ -114,6 +124,7 @@ class UsuarioCriarIn(BaseModel):
 class UsuarioOut(BaseModel):
     id: uuid.UUID
     email: str
+    plano_id: uuid.UUID | None = None
 
     model_config = {"from_attributes": True}
 

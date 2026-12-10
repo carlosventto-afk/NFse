@@ -31,6 +31,7 @@ def test_todas_as_rotas_esperadas_estao_registradas():
         "/api/empresas/numeracao-nfce",
         "/api/planos",
         "/api/usuarios",
+        "/api/usuarios/plano",
         "/api/empresas/{empresa_id}/vincular-usuario",
         "/api/webhooks/stone/{empresa_id}",
         "/api/emissoes/manual",

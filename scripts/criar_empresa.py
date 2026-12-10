@@ -51,20 +51,22 @@ async def criar_empresa(
     ).scalar_one_or_none()
     if titular is None:
         raise ValueError(f"Nenhum usuario encontrado com o e-mail {titular_email}")
-    if titular.plano_id is None:
-        raise ValueError(f"Usuario {titular_email} nao tem plano vinculado")
+    # Admin da plataforma (dono do sistema) nao depende de plano nem tem limite.
+    if not titular.eh_admin_plataforma:
+        if titular.plano_id is None:
+            raise ValueError(f"Usuario {titular_email} nao tem plano vinculado")
 
-    plano = await session.get(Plano, titular.plano_id)
-    empresas_do_titular = (
-        await session.execute(
-            select(func.count()).select_from(Empresa).where(Empresa.titular_id == titular.id)
-        )
-    ).scalar_one()
-    if empresas_do_titular >= plano.limite_empresas:
-        raise ValueError(
-            f"Titular {titular_email} ja atingiu o limite de {plano.limite_empresas} "
-            f"empresa(s) do plano {plano.nome}"
-        )
+        plano = await session.get(Plano, titular.plano_id)
+        empresas_do_titular = (
+            await session.execute(
+                select(func.count()).select_from(Empresa).where(Empresa.titular_id == titular.id)
+            )
+        ).scalar_one()
+        if empresas_do_titular >= plano.limite_empresas:
+            raise ValueError(
+                f"Titular {titular_email} ja atingiu o limite de {plano.limite_empresas} "
+                f"empresa(s) do plano {plano.nome}"
+            )
 
     try:
         info = inspecionar(pfx_base64, senha_certificado)
