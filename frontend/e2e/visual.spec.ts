@@ -18,6 +18,8 @@ async function mockarApi(page: Page) {
 
     if (caminho === "/api/auth/empresas") return json(route, fx.EMPRESAS_VINCULADAS);
     if (caminho === "/api/empresas/mim") return json(route, fx.EMPRESA_DETALHE);
+    if (caminho === "/api/empresas" && metodo === "GET") return json(route, [{ id: "e1", cnpj: "12345678000199", razao_social: "Lavanderia Exemplo Ltda" }]);
+    if (caminho === "/api/planos") return json(route, [{ id: "p1", nome: "Basico", limite_empresas: 1 }, { id: "p2", nome: "Profissional", limite_empresas: 5 }]);
     if (caminho === "/api/empresas/ativa") {
       const { cnpj, razao_social, ambiente } = fx.EMPRESA_DETALHE;
       return json(route, { cnpj, razao_social, ambiente });
@@ -79,6 +81,7 @@ const TELAS: Array<[string, string]> = [
   ["configuracoes", "/editar-empresa"],
   ["cadastro-empresa", "/cadastro-empresa"],
   ["selecionar-empresa", "/selecionar-empresa"],
+  ["admin-plataforma", "/admin-plataforma"],
 ];
 
 for (const [nome, rota] of TELAS) {

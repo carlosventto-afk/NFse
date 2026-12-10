@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { listarTodasEmpresas, vincularUsuarioAEmpresa } from "../api/empresas";
 import { listarPlanos } from "../api/planos";
 import { convidarTitular } from "../api/convites";
-import { criarUsuario } from "../api/usuarios";
+import { criarUsuario, vincularPlano } from "../api/usuarios";
 import type { EmpresaResumo, Plano } from "../api/types";
 import LogoVTR from "../components/LogoVTR";
 
@@ -26,6 +26,11 @@ export default function AdminPlataformaPage() {
   const [enviandoConvite, setEnviandoConvite] = useState(false);
   const [conviteEnviado, setConviteEnviado] = useState(false);
 
+  const [emailPlano, setEmailPlano] = useState("");
+  const [planoIdUsuario, setPlanoIdUsuario] = useState("");
+  const [trocandoPlano, setTrocandoPlano] = useState(false);
+  const [planoTrocado, setPlanoTrocado] = useState<string | null>(null);
+
   const [emailVincular, setEmailVincular] = useState("");
   const [empresaIdVincular, setEmpresaIdVincular] = useState("");
   const [papelVincular, setPapelVincular] = useState("operador");
@@ -39,6 +44,7 @@ export default function AdminPlataformaPage() {
         setPlanos(listaPlanos);
         if (listaPlanos.length > 0) {
           setPlanoId(listaPlanos[0].id);
+          setPlanoIdUsuario(listaPlanos[0].id);
         }
       })
       .catch((e) => setErro(e instanceof Error ? e.message : "Nao foi possivel carregar a administracao"))
@@ -69,6 +75,23 @@ export default function AdminPlataformaPage() {
       setErro(e instanceof Error ? e.message : "Nao foi possivel criar o usuario");
     } finally {
       setCriandoUsuario(false);
+    }
+  }
+
+  async function trocarPlano(evento: FormEvent) {
+    evento.preventDefault();
+    setErro(null);
+    setPlanoTrocado(null);
+    setTrocandoPlano(true);
+    try {
+      const usuario = await vincularPlano(emailPlano, planoIdUsuario);
+      const plano = planos.find((p) => p.id === usuario.plano_id);
+      setPlanoTrocado(`${usuario.email} agora está no plano ${plano?.nome ?? "escolhido"}.`);
+      setEmailPlano("");
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Nao foi possivel trocar o plano");
+    } finally {
+      setTrocandoPlano(false);
     }
   }
 
@@ -148,6 +171,33 @@ export default function AdminPlataformaPage() {
             {criandoUsuario ? "Criando..." : "Criar usuário"}
           </button>
           {usuarioCriado && <p>Usuário criado.</p>}
+        </form>
+
+        <h2>Plano do usuário</h2>
+        <p className="ajuda">
+          Define quantas empresas um usuário que já existe pode cadastrar como titular. Administradores
+          da plataforma não precisam de plano: cadastram empresas sem limite.
+        </p>
+        <form onSubmit={trocarPlano}>
+          <div className="form-linha">
+            <label htmlFor="email_plano">E-mail do usuário</label>
+            <input
+              id="email_plano" type="email" required
+              value={emailPlano} onChange={(e) => setEmailPlano(e.target.value)}
+            />
+          </div>
+          <div className="form-linha">
+            <label htmlFor="plano_usuario">Plano</label>
+            <select id="plano_usuario" required value={planoIdUsuario} onChange={(e) => setPlanoIdUsuario(e.target.value)}>
+              {planos.map((p) => (
+                <option key={p.id} value={p.id}>{p.nome} (até {p.limite_empresas} empresas)</option>
+              ))}
+            </select>
+          </div>
+          <button type="submit" disabled={trocandoPlano || !planoIdUsuario}>
+            {trocandoPlano ? "Salvando..." : "Salvar plano"}
+          </button>
+          {planoTrocado && <p>{planoTrocado}</p>}
         </form>
 
         <h2>Vincular usuário a uma empresa</h2>
