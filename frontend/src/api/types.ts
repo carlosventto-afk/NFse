@@ -242,6 +242,7 @@ export interface EmpresaDetalhe {
   ibs_cbs_classificacao: number | null;
   ibs_cbs_codigo_indicador_operacao: string | null;
   descricao_servico_padrao: string;
+  emite_nfse: boolean;
   ambiente: string;
   certificado_valido_ate: string;
   razao_social: string | null;

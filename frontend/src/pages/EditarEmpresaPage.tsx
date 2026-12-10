@@ -31,7 +31,7 @@ const VAZIO: DadosEdicaoEmpresa = {
   cnpj: "", inscricao_municipal: "", municipio_ibge: "", local_prestacao_ibge: "",
   op_simp_nac: "3", regime_apuracao_sn: "", codigo_tributacao: "", codigo_tributacao_municipal: "",
   cnae: "", nbs_code: "", aliquota_iss: "", ibs_cbs_cst: "", ibs_cbs_classificacao: "", ibs_cbs_codigo_indicador_operacao: "",
-  descricao_servico_padrao: "", ambiente: "homologacao",
+  descricao_servico_padrao: "", emite_nfse: "true", ambiente: "homologacao",
   senha_certificado: "",
   provedor_emissao: "direto", razao_social: "", logradouro: "", numero: "", complemento: "", bairro: "", cep: "",
   uf: "", crt: "", inscricao_estadual: "", nome_fantasia: "", telefone: "", aliquota_credito_sn: "",
@@ -79,6 +79,7 @@ export default function EditarEmpresaPage() {
           ibs_cbs_classificacao: empresa.ibs_cbs_classificacao != null ? String(empresa.ibs_cbs_classificacao) : "",
           ibs_cbs_codigo_indicador_operacao: empresa.ibs_cbs_codigo_indicador_operacao ?? "",
           descricao_servico_padrao: empresa.descricao_servico_padrao,
+          emite_nfse: empresa.emite_nfse ? "true" : "false",
           ambiente: empresa.ambiente,
           senha_certificado: "",
           provedor_emissao: empresa.provedor_emissao,
@@ -234,11 +235,18 @@ export default function EditarEmpresaPage() {
                 value={dados.local_prestacao_ibge}
                 onChange={(e) => atualizar("local_prestacao_ibge", e.target.value)} />
             </div>
+            <label className="linha-checkbox campo-largo">
+              <input type="checkbox" checked={dados.emite_nfse === "true"}
+                onChange={(e) => atualizar("emite_nfse", e.target.checked ? "true" : "false")} />
+              Esta empresa emite NFS-e (nota de serviço)
+            </label>
+            {dados.emite_nfse === "true" && (
             <div className="form-linha campo-largo">
               <label htmlFor="descricao">Descrição padrão do serviço</label>
               <input id="descricao" required value={dados.descricao_servico_padrao}
                 onChange={(e) => atualizar("descricao_servico_padrao", e.target.value)} />
             </div>
+            )}
           </div>
         </section>
 
@@ -313,11 +321,13 @@ export default function EditarEmpresaPage() {
                 </select>
               </div>
             )}
+            {dados.emite_nfse === "true" && (
             <div className="form-linha">
               <label htmlFor="cod_trib">Código de tributação nacional <span className="exemplo-campo">ex.: 141001</span></label>
               <input id="cod_trib" required value={dados.codigo_tributacao}
                 onChange={(e) => atualizar("codigo_tributacao", e.target.value)} />
             </div>
+            )}
             <div className="form-linha">
               <label htmlFor="cod_trib_mun">Código de tributação municipal <span className="exemplo-campo">ex.: 002</span></label>
               <input id="cod_trib_mun" maxLength={3} placeholder="3 dígitos — só se o município exigir"

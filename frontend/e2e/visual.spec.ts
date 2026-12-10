@@ -114,6 +114,13 @@ for (const [nome, rota, botao] of [
   });
 }
 
+test("tela cadastro empresa so de nf-e", async ({ page }) => {
+  await logado(page);
+  await page.goto("/cadastro-empresa");
+  await page.getByLabel(/emite NFS-e/i).uncheck();
+  await capturar(page, "cadastro-empresa-sem-nfse");
+});
+
 test("tela login", async ({ page }) => {
   await mockarApi(page);
   await page.goto("/login");

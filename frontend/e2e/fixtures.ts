@@ -41,6 +41,7 @@ export const EMPRESA_DETALHE = {
   ibs_cbs_classificacao: null,
   ibs_cbs_codigo_indicador_operacao: null,
   descricao_servico_padrao: "Servico de lavagem de roupa",
+  emite_nfse: true,
   ambiente: "producao",
   certificado_valido_ate: "2027-08-14T00:00:00Z",
   razao_social: "Lavanderia Exemplo Ltda",

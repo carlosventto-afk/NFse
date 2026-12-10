@@ -17,6 +17,8 @@ export interface DadosEmpresaForm {
   ibs_cbs_classificacao: string;
   ibs_cbs_codigo_indicador_operacao: string;
   descricao_servico_padrao: string;
+  // "true"/"false": empresa só de NF-e/NFC-e deixa os dados de serviço vazios.
+  emite_nfse: string;
   ambiente: string;
   senha_certificado: string;
   titular_email: string;
