@@ -41,6 +41,11 @@ class DadosEmissao:
 
 
 def montar_dps_data(empresa: Empresa, serie: str, numero: int, dados: DadosEmissao) -> DpsData:
+    if not empresa.emite_nfse:
+        raise ValueError(
+            "empresa sem dados de NFS-e (codigo de tributacao e descricao do servico) -- "
+            "preencha em Configuracoes > Tributacao para emitir NFS-e"
+        )
     usa_endpoint_nacional_generico = (
         ProvedorEmissao(empresa.provedor_emissao or ProvedorEmissao.direto) == ProvedorEmissao.nacional
     )

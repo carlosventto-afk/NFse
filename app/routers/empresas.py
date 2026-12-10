@@ -38,10 +38,10 @@ async def criar_empresa_via_api(
     local_prestacao_ibge: str | None = Form(None),
     op_simp_nac: int = Form(...),
     regime_apuracao_sn: str | None = Form(None),
-    codigo_tributacao: str = Form(...),
+    codigo_tributacao: str | None = Form(None),
     codigo_tributacao_municipal: str | None = Form(None),
     cnae: str | None = Form(None),
-    descricao_servico_padrao: str = Form(...),
+    descricao_servico_padrao: str | None = Form(None),
     ambiente: str = Form(...),
     senha_certificado: str = Form(...),
     titular_email: str = Form(...),
@@ -60,6 +60,7 @@ async def criar_empresa_via_api(
     codigo_tributacao_municipal = (codigo_tributacao_municipal or "").strip() or None
     cnae = (cnae or "").strip() or None
     regime_apuracao_sn_int = int(regime_apuracao_sn) if (regime_apuracao_sn or "").strip() else None
+    codigo_tributacao, descricao_servico_padrao = _dados_nfse(codigo_tributacao, descricao_servico_padrao)
 
     pfx_bytes = await pfx.read()
     pfx_base64 = base64.b64encode(pfx_bytes).decode()
@@ -174,6 +175,20 @@ def _validar_csc(id_csc: str | None, csc: str | None) -> tuple[str, str] | None:
     return id_csc.zfill(6), csc
 
 
+def _dados_nfse(codigo_tributacao: str | None, descricao: str | None) -> tuple[str, str]:
+    """(código de tributação, descrição do serviço) da NFS-e. Os dois vazios = a
+    empresa não emite NFS-e (só NF-e/NFC-e); o código sem descrição é recusado,
+    porque a nota de serviço sairia sem o texto do serviço."""
+    codigo = (codigo_tributacao or "").strip()
+    texto = (descricao or "").strip()
+    if codigo and not texto:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe a descricao do servico para emitir NFS-e (ou deixe o codigo de tributacao vazio)",
+        )
+    return codigo, texto
+
+
 def _decimal_opcional(valor: str, campo: str, maximo: Decimal) -> Decimal | None:
     """Campo numerico de formulario: vazio limpa; aceita virgula decimal."""
     texto = valor.strip().replace(",", ".")
@@ -196,7 +211,7 @@ async def editar_minha_empresa(
     local_prestacao_ibge: str | None = Form(None),
     op_simp_nac: int = Form(...),
     regime_apuracao_sn: str | None = Form(None),
-    codigo_tributacao: str = Form(...),
+    codigo_tributacao: str | None = Form(None),
     codigo_tributacao_municipal: str | None = Form(None),
     cnae: str | None = Form(None),
     nbs_code: str | None = Form(None),
@@ -204,7 +219,9 @@ async def editar_minha_empresa(
     ibs_cbs_cst: str | None = Form(None),
     ibs_cbs_classificacao: str | None = Form(None),
     ibs_cbs_codigo_indicador_operacao: str | None = Form(None),
-    descricao_servico_padrao: str = Form(...),
+    descricao_servico_padrao: str | None = Form(None),
+    # "false" = a empresa não emite NFS-e (só NF-e/NFC-e): limpa os dados de serviço.
+    emite_nfse: str | None = Form(None),
     ambiente: str = Form(...),
     senha_certificado: str | None = Form(None),
     pfx: UploadFile | None = File(None),
@@ -315,7 +332,14 @@ async def editar_minha_empresa(
     empresa.local_prestacao_ibge = local_prestacao_ibge
     empresa.op_simp_nac = op_simp_nac
     empresa.regime_apuracao_sn = regime_apuracao_sn_int
-    empresa.codigo_tributacao = codigo_tributacao
+    # Campo não enviado (None) mantém o atual; emite_nfse=false desliga a NFS-e.
+    if (emite_nfse or "").strip().lower() == "false":
+        empresa.codigo_tributacao, empresa.descricao_servico_padrao = "", ""
+    elif codigo_tributacao is not None or descricao_servico_padrao is not None:
+        empresa.codigo_tributacao, empresa.descricao_servico_padrao = _dados_nfse(
+            codigo_tributacao if codigo_tributacao is not None else empresa.codigo_tributacao,
+            descricao_servico_padrao if descricao_servico_padrao is not None else empresa.descricao_servico_padrao,
+        )
     empresa.codigo_tributacao_municipal = codigo_tributacao_municipal
     empresa.cnae = cnae
     empresa.nbs_code = nbs_code
@@ -323,7 +347,6 @@ async def editar_minha_empresa(
     empresa.ibs_cbs_cst = ibs_cbs_cst_int
     empresa.ibs_cbs_classificacao = ibs_cbs_classificacao_int
     empresa.ibs_cbs_codigo_indicador_operacao = ibs_cbs_codigo_indicador_operacao
-    empresa.descricao_servico_padrao = descricao_servico_padrao
     empresa.ambiente = ambiente
 
     # None = campo nao enviado nesse request (cliente antigo que nao conhece

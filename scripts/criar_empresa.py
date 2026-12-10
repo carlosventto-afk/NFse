@@ -124,12 +124,13 @@ async def _main() -> None:
     parser.add_argument(
         "--regime-apuracao-sn", required=False, default=None, type=int, dest="regime_apuracao_sn",
     )
-    parser.add_argument("--cod-tributacao", required=True, dest="codigo_tributacao")
+    parser.add_argument("--cod-tributacao", default="", dest="codigo_tributacao",
+                        help="vazio = empresa nao emite NFS-e (so NF-e/NFC-e)")
     parser.add_argument(
         "--cod-tributacao-municipal", required=False, default=None, dest="codigo_tributacao_municipal",
     )
     parser.add_argument("--cnae", required=False, default=None)
-    parser.add_argument("--descricao", required=True, dest="descricao_servico_padrao")
+    parser.add_argument("--descricao", default="", dest="descricao_servico_padrao")
     parser.add_argument("--ambiente", required=True, choices=["homologacao", "producao"])
     parser.add_argument("--pfx", required=True, type=Path, dest="pfx_path")
     parser.add_argument("--senha-certificado", required=True)

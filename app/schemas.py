@@ -246,6 +246,7 @@ class EmpresaDetalheOut(BaseModel):
     ibs_cbs_classificacao: int | None
     ibs_cbs_codigo_indicador_operacao: str | None
     descricao_servico_padrao: str
+    emite_nfse: bool = True
     ambiente: str
     certificado_valido_ate: datetime
     razao_social: str | None

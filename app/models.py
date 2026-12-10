@@ -173,6 +173,11 @@ class Empresa(Base):
     nfce_csc_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     @property
+    def emite_nfse(self) -> bool:
+        """Empresa só de NF-e/NFC-e grava os dados de NFS-e vazios no cadastro."""
+        return bool((self.codigo_tributacao or "").strip())
+
+    @property
     def nfce_csc_configurado(self) -> bool:
         return bool(self.nfce_id_csc and self.nfce_csc_cifrado)
     # Provedor usado para TODAS as operacoes fiscais desta empresa (emissao,

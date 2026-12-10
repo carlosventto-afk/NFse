@@ -34,12 +34,23 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/emissoes", tags=["emissoes"])
 
 
+async def _exigir_nfse(session: AsyncSession, empresa_id) -> None:
+    empresa = await session.get(Empresa, empresa_id)
+    if not empresa.emite_nfse:
+        raise HTTPException(
+            status_code=422,
+            detail="Esta empresa nao tem dados de NFS-e: preencha o codigo de tributacao e a descricao "
+                   "do servico em Configuracoes > Tributacao",
+        )
+
+
 @router.post("/manual", response_model=EmissaoOut, status_code=201)
 async def emitir_manual(
     dados: EmissaoManualIn,
     contexto: ContextoAutenticado = Depends(get_empresa_ativa),
     session: AsyncSession = Depends(get_db),
 ) -> Emissao:
+    await _exigir_nfse(session, contexto.empresa_id)
     serie, numero = await reservar_proximo_numero(session, contexto.empresa_id)
     emissao = Emissao(
         empresa_id=contexto.empresa_id,
@@ -402,6 +413,7 @@ async def _processar_csv(
         notas_validas.append(nota)
 
     if confirmar and notas_validas:
+        await _exigir_nfse(session, contexto.empresa_id)
         empresa = await session.get(Empresa, contexto.empresa_id)
         cliente_padrao = await _obter_ou_criar_cliente_padrao_csv(session, contexto.empresa_id)
         for nota in notas_validas:
