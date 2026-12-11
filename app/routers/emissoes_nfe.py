@@ -11,7 +11,7 @@ from collections import defaultdict
 
 from cryptography.fernet import InvalidToken
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,7 +29,7 @@ from app.schemas import (
 from app.security import ContextoAutenticado, exigir_admin_empresa, get_empresa_ativa
 from nfe_core import AmbienteEnum as AmbienteNfe
 from nfe_core import SefazClient
-from nfe_core.webservices import CODIGO_UF, autorizador_da_uf
+from nfe_core.webservices import CODIGO_UF, URLS_NFCE_POR_UF, autorizador_da_uf
 from nfse_core import CertificateError
 
 router = APIRouter(prefix="/emissoes-nfe", tags=["emissoes-nfe"])
@@ -67,18 +67,27 @@ async def _serializar(session: AsyncSession, emissoes: list[EmissaoNfe]) -> list
 
 @router.get("/sefaz/status", response_model=StatusSefazOut)
 async def testar_conexao_sefaz(
+    modelo: int = Query(55),
     contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
     session: AsyncSession = Depends(get_db),
 ) -> StatusSefazOut:
-    """Consulta o status do serviço de NF-e na SEFAZ da empresa, no ambiente
-    atual, com o certificado dela. Não emite nada: confirma certificado,
-    cadeia TLS e endereço antes da primeira nota."""
+    """Consulta o status do serviço da NF-e (modelo 55) ou da NFC-e (65) na
+    SEFAZ da empresa, no ambiente daquele modelo, com o certificado dela.
+    Não emite nada: confirma certificado, cadeia TLS e endereço antes da
+    primeira nota. NF-e e NFC-e usam servidores diferentes."""
+    if modelo not in (55, 65):
+        raise HTTPException(status_code=422, detail="modelo deve ser 55 (NF-e) ou 65 (NFC-e)")
     empresa = await session.get(Empresa, contexto.empresa_id)
     uf = (empresa.uf or "").strip().upper()
     if uf not in CODIGO_UF:
         raise HTTPException(status_code=422, detail="Preencha a UF da empresa (dados da NF-e) antes de testar")
-    ambiente = AmbienteNfe(empresa.ambiente)
+    ambiente = AmbienteNfe(empresa.ambiente_do_modelo(modelo).value)
     base = dict(ambiente=ambiente.value, autorizador=autorizador_da_uf(uf))
+    if modelo == 65 and uf not in URLS_NFCE_POR_UF:
+        return StatusSefazOut(
+            **base, em_operacao=False,
+            mensagem=f"Emissão de NFC-e ainda não disponível para {uf} neste sistema",
+        )
     settings = get_settings()
     try:
         pfx = decifrar(empresa.certificado_pfx_cifrado, settings.fernet_key)
@@ -90,7 +99,7 @@ async def testar_conexao_sefaz(
     except (CertificateError, InvalidToken, ValueError) as exc:
         return StatusSefazOut(**base, em_operacao=False, mensagem=f"Certificado inutilizável: {exc or 'recadastre o certificado'}")
     try:
-        resposta = await cliente.status_servico(uf, ambiente, c_uf=CODIGO_UF[uf])
+        resposta = await cliente.status_servico(uf, ambiente, c_uf=CODIGO_UF[uf], modelo=modelo)
     except Exception as exc:
         return StatusSefazOut(**base, em_operacao=False, mensagem=f"Sem resposta da SEFAZ: {exc}")
     return StatusSefazOut(

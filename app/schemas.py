@@ -221,7 +221,11 @@ class EmpresaAtivaOut(BaseModel):
 
     cnpj: str
     razao_social: str | None
+    # `ambiente` e o da NFS-e; NF-e e NFC-e tem o seu (selo do topo).
     ambiente: str
+    ambiente_nfe: str
+    ambiente_nfce: str
+    emite_nfse: bool = True
 
     model_config = {"from_attributes": True}
 
@@ -260,6 +264,8 @@ class EmpresaDetalheOut(BaseModel):
     descricao_servico_padrao: str
     emite_nfse: bool = True
     ambiente: str
+    ambiente_nfe: str
+    ambiente_nfce: str
     certificado_valido_ate: datetime
     razao_social: str | None
     logradouro: str | None

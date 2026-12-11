@@ -223,6 +223,9 @@ async def editar_minha_empresa(
     # "false" = a empresa não emite NFS-e (só NF-e/NFC-e): limpa os dados de serviço.
     emite_nfse: str | None = Form(None),
     ambiente: str = Form(...),
+    # Ambiente da NF-e e da NFC-e; nao enviados = mantem os atuais.
+    ambiente_nfe: str | None = Form(None),
+    ambiente_nfce: str | None = Form(None),
     senha_certificado: str | None = Form(None),
     pfx: UploadFile | None = File(None),
     razao_social: str | None = Form(None),
@@ -249,6 +252,9 @@ async def editar_minha_empresa(
         raise HTTPException(status_code=422, detail="CNPJ deve ter 14 digitos")
     if ambiente not in ("homologacao", "producao"):
         raise HTTPException(status_code=422, detail="Ambiente deve ser homologacao ou producao")
+    for nome, valor in (("NF-e", ambiente_nfe), ("NFC-e", ambiente_nfce)):
+        if valor is not None and valor not in ("homologacao", "producao"):
+            raise HTTPException(status_code=422, detail=f"Ambiente da {nome} deve ser homologacao ou producao")
     if provedor_emissao is not None and provedor_emissao not in ("direto", "spedy", "nacional"):
         raise HTTPException(status_code=422, detail="provedor_emissao deve ser direto, spedy ou nacional")
     inscricao_municipal = (inscricao_municipal or "").strip() or None
@@ -348,6 +354,10 @@ async def editar_minha_empresa(
     empresa.ibs_cbs_classificacao = ibs_cbs_classificacao_int
     empresa.ibs_cbs_codigo_indicador_operacao = ibs_cbs_codigo_indicador_operacao
     empresa.ambiente = ambiente
+    if ambiente_nfe is not None:
+        empresa.ambiente_nfe = ambiente_nfe
+    if ambiente_nfce is not None:
+        empresa.ambiente_nfce = ambiente_nfce
 
     # None = campo nao enviado nesse request (cliente antigo que nao conhece
     # esses campos) -- mantem o valor atual. String vazia enviada de proposito
