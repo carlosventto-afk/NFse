@@ -37,6 +37,15 @@ def test_criar_token_sem_empresa_ativa_grava_campos_nulos():
     assert payload["eh_admin_plataforma"] is False
 
 
+def test_criar_token_grava_email_do_usuario():
+    usuario = Usuario(
+        id=uuid.uuid4(), email="ana@exemplo.com", senha_hash="hash", eh_admin_plataforma=False,
+    )
+    payload = jwt.decode(criar_token(usuario), get_settings().jwt_secret, algorithms=["HS256"])
+    assert payload["email"] == "ana@exemplo.com"
+    assert payload["sub"] == str(usuario.id)
+
+
 def test_criar_token_com_empresa_ativa_grava_empresa_id_e_papel():
     usuario = Usuario(
         id=uuid.uuid4(), email="x@x.com", senha_hash="hash", eh_admin_plataforma=False,

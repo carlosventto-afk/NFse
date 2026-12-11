@@ -256,12 +256,12 @@ export default function Layout() {
               aria-expanded={menuUsuario}
               aria-haspopup="menu"
             >
-              <span className="barra-email">{payload?.sub}</span>
+              <span className="barra-email">{payload?.email ?? payload?.sub}</span>
               <ChevronDown size={16} aria-hidden="true" />
             </button>
             {menuUsuario && (
               <div className="menu-usuario-painel" role="menu">
-                <p>{payload?.sub}</p>
+                <p>{payload?.email ?? payload?.sub}</p>
                 {empresas.length > 1 && (
                   <button role="menuitem" onClick={() => navegar("/selecionar-empresa")}>Trocar empresa</button>
                 )}

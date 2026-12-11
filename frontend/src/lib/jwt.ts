@@ -1,5 +1,7 @@
 export interface PayloadToken {
   sub: string;
+  // Tokens emitidos antes deste campo nao o tem.
+  email?: string;
   eh_admin_plataforma: boolean;
   empresa_id: string | null;
   papel: "admin" | "operador" | null;

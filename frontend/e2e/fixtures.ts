@@ -7,10 +7,13 @@ function base64url(obj: object): string {
   return Buffer.from(JSON.stringify(obj)).toString("base64url");
 }
 
+export const USUARIO_ID = "22222222-2222-2222-2222-222222222222";
+
 export const TOKEN_FAKE = [
   base64url({ alg: "HS256", typ: "JWT" }),
   base64url({
-    sub: "operador@exemplo.com.br",
+    sub: USUARIO_ID,
+    email: "operador@exemplo.com.br",
     eh_admin_plataforma: false,
     empresa_id: EMPRESA_ID,
     papel: "admin",

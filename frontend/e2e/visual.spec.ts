@@ -198,7 +198,7 @@ for (const [rota, botao, campo] of [
 
 // --- Rascunhos das telas Emitir NF-e/NFC-e ----------------------------------
 
-const CHAVE_LOCAL_R1 = `nfe.rascunho.${fx.EMPRESA_ID}.operador@exemplo.com.br.65.r1`;
+const CHAVE_LOCAL_R1 = `nfe.rascunho.${fx.EMPRESA_ID}.${fx.USUARIO_ID}.65.r1`;
 
 async function preencherNfce(page: Page) {
   await page.goto("/emitir-nfce");
@@ -484,4 +484,12 @@ test("rascunhos ficam na aba do documento", async ({ page }) => {
   await abasDocumento(page).getByRole("tab", { name: "NFC-e" }).click();
   // Trocar de documento volta para "Todas"
   await expect(page.getByRole("tab", { name: /^Todas/ })).toHaveAttribute("aria-selected", "true");
+});
+
+test("topo mostra o email do usuario", async ({ page }) => {
+  await logado(page);
+  await page.goto("/painel");
+  const botao = page.getByRole("banner").getByRole("button", { name: /operador@exemplo\.com\.br/ });
+  await expect(botao).toBeVisible();
+  await expect(page.getByRole("banner")).not.toContainText(fx.USUARIO_ID);
 });

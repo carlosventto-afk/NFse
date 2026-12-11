@@ -32,6 +32,8 @@ def criar_token(
     settings = settings or get_settings()
     payload = {
         "sub": str(usuario.id),
+        # So para exibir na UI; a identidade e sempre o `sub`.
+        "email": usuario.email,
         "eh_admin_plataforma": bool(usuario.eh_admin_plataforma),
         "empresa_id": str(empresa_id) if empresa_id else None,
         "papel": PapelUsuario(papel).value if papel else None,
