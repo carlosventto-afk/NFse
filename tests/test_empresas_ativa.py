@@ -45,6 +45,10 @@ async def test_operador_ve_cnpj_razao_social_e_ambiente_da_empresa_ativa(db_sess
         "cnpj": "12345678000199",
         "razao_social": "Lavanderia Exemplo Ltda",
         "ambiente": "producao",
+        # Empresa nova nasce com NF-e e NFC-e no mesmo ambiente da NFS-e.
+        "ambiente_nfe": "producao",
+        "ambiente_nfce": "producao",
+        "emite_nfse": True,
     }
 
 
@@ -57,7 +61,10 @@ async def test_nao_expoe_nada_alem_do_necessario_pra_barra(db_session):
 
     resposta = await _get(db_session, token)
 
-    assert set(resposta.json()) == {"cnpj", "razao_social", "ambiente"}
+    # Ambientes por documento e se emite NFS-e: so o que o selo do topo usa.
+    assert set(resposta.json()) == {
+        "cnpj", "razao_social", "ambiente", "ambiente_nfe", "ambiente_nfce", "emite_nfse",
+    }
 
 
 @pytest.mark.asyncio
