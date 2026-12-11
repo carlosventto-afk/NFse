@@ -552,3 +552,15 @@ test("menu lateral organizado", async ({ page }) => {
   await expect(menu.getByRole("link", { name: "Gestão de notas" })).toHaveClass(/ativo/);
   await capturar(page, "menu-lateral");
 });
+
+test("token antigo sem email busca o email na api", async ({ page }) => {
+  const [cab, corpo, ass] = fx.TOKEN_FAKE.split(".");
+  const { email: _email, ...semEmail } = JSON.parse(Buffer.from(corpo, "base64url").toString());
+  const tokenAntigo = [cab, Buffer.from(JSON.stringify(semEmail)).toString("base64url"), ass].join(".");
+  await page.addInitScript((token) => localStorage.setItem("nfse.token", token), tokenAntigo);
+  await mockarApi(page);
+  await page.route("**/api/auth/eu", (route) => json(route, { id: fx.USUARIO_ID, email: "antigo@exemplo.com" }));
+  await page.goto("/painel");
+  await expect(page.getByRole("banner").getByRole("button", { name: /antigo@exemplo\.com/ })).toBeVisible();
+  await expect(page.getByRole("banner")).not.toContainText(fx.USUARIO_ID);
+});

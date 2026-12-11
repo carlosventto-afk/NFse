@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { obterEmpresaAtiva } from "../api/empresas";
+import { obterUsuarioLogado } from "../api/auth";
 import { ambientesPorDocumento, nomeAmbiente } from "../lib/ambiente";
 import type { EmpresaAtiva } from "../api/types";
 import { formatarDocumento } from "../lib/formato";
@@ -180,6 +181,19 @@ export default function Layout() {
     return () => { cancelado = true; };
   }, [payload?.empresa_id]);
 
+  // Tokens anteriores ao campo `email` so trazem o id: busca o e-mail na API
+  // em vez de mostrar o id na barra.
+  const [emailApi, setEmailApi] = useState<string | null>(null);
+  useEffect(() => {
+    if (!payload || payload.email) return;
+    let cancelado = false;
+    obterUsuarioLogado()
+      .then((eu) => { if (!cancelado) setEmailApi(eu.email); })
+      .catch(() => {});
+    return () => { cancelado = true; };
+  }, [payload?.sub, payload?.email]);
+  const emailUsuario = payload?.email ?? emailApi ?? "Minha conta";
+
   useEffect(() => { setMenuAberto(false); setMenuUsuario(false); }, [local.pathname]);
 
   function sair() {
@@ -268,12 +282,12 @@ export default function Layout() {
               aria-expanded={menuUsuario}
               aria-haspopup="menu"
             >
-              <span className="barra-email">{payload?.email ?? payload?.sub}</span>
+              <span className="barra-email">{emailUsuario}</span>
               <ChevronDown size={16} aria-hidden="true" />
             </button>
             {menuUsuario && (
               <div className="menu-usuario-painel" role="menu">
-                <p>{payload?.email ?? payload?.sub}</p>
+                <p>{emailUsuario}</p>
                 {empresas.length > 1 && (
                   <button role="menuitem" onClick={() => navegar("/selecionar-empresa")}>Trocar empresa</button>
                 )}

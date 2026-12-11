@@ -45,6 +45,13 @@ async def login(
     return TokenOut(access_token=criar_token(usuario, empresa_id=empresa_id, papel=papel))
 
 
+@router.get("/eu")
+async def eu(contexto: ContextoAutenticado = Depends(get_contexto_autenticado)) -> dict:
+    """Quem esta logado. A UI usa para mostrar o e-mail quando o token e
+    anterior ao campo `email`."""
+    return {"id": str(contexto.usuario.id), "email": contexto.usuario.email}
+
+
 @router.get("/empresas", response_model=list[EmpresaVinculadaOut])
 async def listar_minhas_empresas(
     contexto: ContextoAutenticado = Depends(get_contexto_autenticado),

@@ -14,6 +14,7 @@ def test_todas_as_rotas_esperadas_estao_registradas():
         "/health",
         "/api/auth/login",
         "/api/auth/empresas",
+        "/api/auth/eu",
         "/api/auth/trocar-empresa",
         "/api/auth/esqueci-senha",
         "/api/auth/redefinir-senha",

@@ -144,3 +144,19 @@ async def test_trocar_empresa_sem_vinculo_devolve_403(db_session):
         assert resposta.status_code == 403
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_eu_devolve_o_email_do_usuario_logado(db_session):
+    empresa, titular = await criar_empresa_titular(db_session, cnpj="33333333000133", email_titular="eu@teste.com")
+    token = criar_token(titular, empresa_id=empresa.id, papel=PapelUsuario.admin)
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as cliente:
+            resposta = await cliente.get("/api/auth/eu", headers={"Authorization": f"Bearer {token}"})
+            sem_token = await cliente.get("/api/auth/eu")
+    finally:
+        app.dependency_overrides.clear()
+    assert resposta.status_code == 200
+    assert resposta.json() == {"id": str(titular.id), "email": "eu@teste.com"}
+    assert sem_token.status_code == 401
