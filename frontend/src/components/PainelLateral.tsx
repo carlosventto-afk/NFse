@@ -20,17 +20,24 @@ export default function PainelLateral({
   children: ReactNode;
 }) {
   const caixa = useRef<HTMLElement>(null);
+  // Quem usa o painel costuma passar `aoFechar` como função nova a cada render
+  // (a cada tecla digitada). Guardada numa ref, ela não refaz os efeitos abaixo.
+  const aoFecharAtual = useRef(aoFechar);
+  aoFecharAtual.current = aoFechar;
 
   useEffect(() => {
     function aoTeclar(evento: KeyboardEvent) {
-      if (evento.key === "Escape") aoFechar();
+      if (evento.key === "Escape") aoFecharAtual.current();
     }
     document.addEventListener("keydown", aoTeclar);
-    // primeiro campo recebe o foco ao abrir
+    return () => document.removeEventListener("keydown", aoTeclar);
+  }, []);
+
+  useEffect(() => {
+    // Primeiro campo recebe o foco só ao abrir -- nunca durante a digitação.
     const primeiro = caixa.current?.querySelector<HTMLElement>("input, select, textarea");
     primeiro?.focus();
-    return () => document.removeEventListener("keydown", aoTeclar);
-  }, [aoFechar]);
+  }, []);
 
   const conteudo = (
     <>

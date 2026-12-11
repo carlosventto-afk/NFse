@@ -1,4 +1,4 @@
-import { test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import * as fx from "./fixtures";
 
 // Captura cada tela com a API mockada, para comparar visual antes/depois.
@@ -168,3 +168,20 @@ test("campo de municipio do cliente", async ({ page }) => {
   await page.getByRole("option").first().waitFor();
   await capturar(page, "clientes-municipio");
 });
+
+
+// Regressão: o painel lateral devolvia o foco ao primeiro campo a cada tecla digitada.
+for (const [rota, botao, campo] of [
+  ["/produtos", /novo produto/i, "#descricao"],
+  ["/clientes", /novo cliente/i, "#email"],
+] as const) {
+  test(`painel de ${rota} mantém o foco no campo que está sendo digitado`, async ({ page }) => {
+    await logado(page);
+    await page.goto(rota);
+    await page.getByRole("button", { name: botao }).first().click();
+    await page.locator(campo).click();
+    await page.keyboard.type("abc");
+    await expect(page.locator(campo)).toBeFocused();
+    await expect(page.locator(campo)).toHaveValue(/abc$/);
+  });
+}
