@@ -278,13 +278,13 @@ def montar_nfe_data(
 
     `ambiente` define o tpAmb do XML. O worker sempre passa o ambiente
     congelado na linha (EmissaoNfe.ambiente) -- o tpAmb precisa bater com a
-    SEFAZ para onde a nota vai, mesmo que empresa.ambiente tenha mudado desde
+    SEFAZ para onde a nota vai, mesmo que o ambiente da empresa tenha mudado desde
     a primeira montagem. Sem ele, usa o ambiente atual da empresa.
 
     NFC-e (`modelo=65`): `cliente` é opcional (consumidor não identificado),
     o endereço dele não é exigido e `csc` (já decifrado) entra no QR Code."""
     if ambiente is None:
-        ambiente = empresa.ambiente
+        ambiente = empresa.ambiente_do_modelo(modelo)
     operacao = operacao or DadosOperacao()
     if not (empresa.razao_social or "").strip():
         raise ValueError("razão social da empresa não preenchida -- preencha nas configurações da empresa")

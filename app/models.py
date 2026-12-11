@@ -18,6 +18,11 @@ def _agora() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _ambiente_inicial(contexto) -> str:
+    ambiente = contexto.get_current_parameters().get("ambiente") or "homologacao"
+    return getattr(ambiente, "value", ambiente)
+
+
 class AmbienteEnum(str, enum.Enum):
     homologacao = "homologacao"
     producao = "producao"
@@ -124,6 +129,15 @@ class Empresa(Base):
     ambiente: Mapped[AmbienteEnum] = mapped_column(
         String(20), default=AmbienteEnum.homologacao, nullable=False
     )
+    # `ambiente` acima e o da NFS-e. NF-e e NFC-e tem servidores e testes
+    # proprios na SEFAZ: cada uma tem o seu ambiente. Empresa nova nasce com
+    # os tres iguais (o default copia o `ambiente` informado no INSERT).
+    ambiente_nfe: Mapped[AmbienteEnum] = mapped_column(
+        String(20), default=lambda ctx: _ambiente_inicial(ctx), nullable=False,
+    )
+    ambiente_nfce: Mapped[AmbienteEnum] = mapped_column(
+        String(20), default=lambda ctx: _ambiente_inicial(ctx), nullable=False,
+    )
     # "1" (serie 00001) e reservada ao sistema MUNICIPAL proprio de geracao
     # de NFS-e -- confirmado ao vivo em Belem (05/10, erro L0022): quem
     # emite por fora (API/integrador, nosso caso) precisa de serie entre
@@ -171,6 +185,12 @@ class Empresa(Base):
     # Code; o CSC e segredo, guardado cifrado como a senha do certificado.
     nfce_id_csc: Mapped[str | None] = mapped_column(String(6), nullable=True)
     nfce_csc_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    def ambiente_do_modelo(self, modelo: int) -> AmbienteEnum:
+        """Ambiente de uma nota NOVA do modelo (65 = NFC-e, demais = NF-e)."""
+        proprio = self.ambiente_nfce if modelo == 65 else self.ambiente_nfe
+        # Objeto ainda nao gravado (o default so roda no INSERT): vale o geral.
+        return AmbienteEnum(proprio or self.ambiente)
 
     @property
     def emite_nfse(self) -> bool:

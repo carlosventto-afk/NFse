@@ -807,7 +807,7 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
         # Primeira montagem: unico momento em que o ambiente vem da empresa.
         # So e persistido junto com chave/XML (abaixo) -- se a montagem
         # falhar, nada foi enviado e a proxima tentativa decide de novo.
-        ambiente_emissao = AmbienteEnum(empresa.ambiente)
+        ambiente_emissao = empresa.ambiente_do_modelo(emissao.modelo)
     ambiente = AmbienteNfe(ambiente_emissao.value)
     # A SEFAZ so aceita conexao autenticada pelo A1 do emitente (mTLS), ate
     # para consultar -- sem certificado utilizavel nao ha o que tentar.
