@@ -33,6 +33,17 @@ async def health() -> dict:
 
 _FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
+
+def arquivo_do_frontend(dist: Path, caminho: str) -> Path:
+    """Arquivo da raiz do build (favicon.svg etc.) quando existe; qualquer
+    outro caminho e rota do react-router e recebe o index.html. Nunca serve
+    nada fora do build."""
+    if caminho:
+        candidato = (dist / caminho).resolve()
+        if candidato.is_relative_to(dist.resolve()) and candidato.is_file():
+            return candidato
+    return dist / "index.html"
+
 if _FRONTEND_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=_FRONTEND_DIST / "assets"), name="frontend-assets")
 
@@ -41,4 +52,4 @@ if _FRONTEND_DIST.is_dir():
         # Qualquer rota que nao seja /api, /health ou /assets cai aqui e
         # devolve o index.html — o roteamento de verdade (login, emissoes,
         # etc.) e feito pelo react-router no navegador, nao pelo backend.
-        return FileResponse(_FRONTEND_DIST / "index.html")
+        return FileResponse(arquivo_do_frontend(_FRONTEND_DIST, caminho_completo))
