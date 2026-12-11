@@ -12,7 +12,7 @@ export default function LoginPage() {
   const [enviando, setEnviando] = useState(false);
 
   if (payload) {
-    return <Navigate to={payload.empresa_id ? "/emissoes" : "/selecionar-empresa"} replace />;
+    return <Navigate to={payload.empresa_id ? "/notas" : "/selecionar-empresa"} replace />;
   }
 
   async function enviar(evento: FormEvent) {

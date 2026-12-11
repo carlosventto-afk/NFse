@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Download, FilePlus2, RefreshCw, Send, Trash2, Upload } from "lucide-react";
 import {
@@ -56,7 +56,7 @@ async function extrairDetalheErro(resposta: Response, generico: string): Promise
   }
 }
 
-export default function EmissoesPage() {
+export default function EmissoesPage({ abasDocumento }: { abasDocumento?: ReactNode } = {}) {
   const { payload } = useAuth();
   const [parametros, setParametros] = useSearchParams();
   const abaAtiva = ABAS.find((a) => a.chave === (parametros.get("status") ?? "")) ?? ABAS[0];
@@ -114,7 +114,12 @@ export default function EmissoesPage() {
 
   function trocarAba(chave: string) {
     setSelecionados(new Set());
-    setParametros(chave ? { status: chave } : {}, { replace: true });
+    // Preserva os outros parametros (ex.: `documento` da Gestao de notas).
+    setParametros((atuais) => {
+      const novos = new URLSearchParams(atuais);
+      if (chave) novos.set("status", chave); else novos.delete("status");
+      return novos;
+    }, { replace: true });
   }
 
   const todosSelecionados = visiveis.length > 0 && visiveis.every((e) => selecionados.has(e.id));
@@ -237,7 +242,7 @@ export default function EmissoesPage() {
   return (
     <div>
       <CabecalhoPagina
-        titulo="Emissões"
+        titulo="Gestão de notas"
         acoes={
           <>
             <Link to="/importar-csv" className="acao-texto botao-link"><Upload size={16} aria-hidden="true" />Importar vendas</Link>
@@ -249,6 +254,7 @@ export default function EmissoesPage() {
           </>
         }
       />
+      {abasDocumento}
 
       {erro && (
         <div className="faixa faixa-erro" role="alert">

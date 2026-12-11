@@ -55,7 +55,7 @@ export default function AdminPlataformaPage() {
     setErro(null);
     try {
       await trocarEmpresa(empresaId);
-      navegar("/emissoes");
+      navegar("/notas");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Nao foi possivel entrar nessa empresa");
     }

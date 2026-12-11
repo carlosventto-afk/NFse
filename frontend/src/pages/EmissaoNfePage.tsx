@@ -51,6 +51,7 @@ interface Props {
 export default function EmissaoNfePage({ modelo }: Props) {
   const nfce = modelo === 65;
   const nomeNota = nfce ? "NFC-e" : "NF-e";
+  const linkNotas = `/notas?documento=${nfce ? "nfce" : "nfe"}`;
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -292,8 +293,8 @@ export default function EmissaoNfePage({ modelo }: Props) {
             : <span className="selo-emissao homologacao" title={`Ambiente de testes da ${nomeNota}`}>Homologação — sem valor fiscal</span>
         )}
         descricao={nfce
-          ? <>Cupom fiscal eletrônico (modelo 65) para venda ao consumidor final, dentro do estado. Acompanhe em <Link to="/notas-nfe">Notas NF-e</Link>.</>
-          : <>Nota fiscal de mercadorias (modelo 55). A nota entra na fila normal de emissão; acompanhe em <Link to="/notas-nfe">Notas NF-e</Link>.</>}
+          ? <>Cupom fiscal eletrônico (modelo 65) para venda ao consumidor final, dentro do estado. Acompanhe em <Link to="/notas?documento=nfce">Gestão de notas</Link>.</>
+          : <>Nota fiscal de mercadorias (modelo 55). A nota entra na fila normal de emissão; acompanhe em <Link to="/notas?documento=nfe">Gestão de notas</Link>.</>}
       />
 
       {copiaNova && (
@@ -315,7 +316,7 @@ export default function EmissaoNfePage({ modelo }: Props) {
           <TriangleAlert size={20} aria-hidden="true" />
           <div>
             <strong>Este rascunho foi emitido ou excluído por outra pessoa</strong>
-            <p>Confira em <Link to="/notas-nfe">Notas NF-e</Link> antes de emitir de novo.</p>
+            <p>Confira em <Link to={linkNotas}>Gestão de notas</Link> antes de emitir de novo.</p>
           </div>
           <div className="faixa-acao botoes-faixa">
             <button type="button" className="secundario" onClick={descartarSumido}>Descartar</button>
@@ -338,7 +339,7 @@ export default function EmissaoNfePage({ modelo }: Props) {
         <div className="faixa faixa-ok" role="status">
           <CheckCircle2 size={20} aria-hidden="true" />
           <div><strong>{sucesso}</strong></div>
-          <Link to="/notas-nfe" className="acao-texto botao-link faixa-acao">Ver em Notas NF-e</Link>
+          <Link to={linkNotas} className="acao-texto botao-link faixa-acao">Ver em Gestão de notas</Link>
         </div>
       )}
 

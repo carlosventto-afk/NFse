@@ -29,7 +29,7 @@ export default function SelecionarEmpresaPage() {
     setErro(null);
     try {
       await trocarEmpresa(empresaId);
-      navegar("/emissoes");
+      navegar("/notas");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível trocar de empresa");
     }

@@ -145,14 +145,14 @@ export default function EmissaoAvulsaPage() {
     <div className="pagina-emissao">
       <CabecalhoPagina
         titulo="Emitir nota avulsa"
-        descricao={<>Para vendas que não passam pela planilha da Stone. A nota entra na mesma fila de emissão do resto do sistema; acompanhe em <Link to="/emissoes">Emissões</Link>.</>}
+        descricao={<>Para vendas que não passam pela planilha da Stone. A nota entra na mesma fila de emissão do resto do sistema; acompanhe em <Link to="/notas?documento=nfse">Gestão de notas</Link>.</>}
       />
 
       {sucesso && (
         <div className="faixa faixa-ok" role="status">
           <CheckCircle2 size={20} aria-hidden="true" />
           <div><strong>{sucesso}</strong><p>Cliente e descrição foram limpos para a próxima nota; a competência ficou.</p></div>
-          <Link to="/emissoes" className="acao-texto botao-link faixa-acao">Ver em Emissões</Link>
+          <Link to="/notas?documento=nfse" className="acao-texto botao-link faixa-acao">Ver em Gestão de notas</Link>
         </div>
       )}
 

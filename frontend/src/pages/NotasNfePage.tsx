@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { PackagePlus, RefreshCw } from "lucide-react";
+import { PackagePlus, Receipt, RefreshCw } from "lucide-react";
 import { cancelarEmissaoNfe, listarEmissoesNfe, urlPdfNfe, urlXmlCancelamentoNfe, urlXmlNfe } from "../api/emissoesNfe";
 import { listarClientes } from "../api/clientes";
 import { excluirRascunhoNfe, listarRascunhosNfe } from "../api/rascunhosNfe";
@@ -62,7 +62,8 @@ function prefixoArquivo(emissao: EmissaoNfe): string {
   return emissao.modelo === 65 ? "NFCe" : "NFe";
 }
 
-export default function NotasNfePage() {
+export default function NotasNfePage({ modelo, abasDocumento }: { modelo: 55 | 65; abasDocumento?: ReactNode }) {
+  const nomeDocumento = modelo === 65 ? "NFC-e" : "NF-e";
   const [emissoes, setEmissoes] = useState<EmissaoNfe[]>([]);
   const [clientes, setClientes] = useState<Map<string, Cliente>>(new Map());
   const [carregando, setCarregando] = useState(true);
@@ -82,9 +83,9 @@ export default function NotasNfePage() {
       const [notas, listaClientes, listaRascunhos] = await Promise.all([
         listarEmissoesNfe(), listarClientes(),
         // Falha nos rascunhos nao pode esconder as notas.
-        listarRascunhosNfe().catch(() => [] as RascunhoNfeResumo[]),
+        listarRascunhosNfe(modelo).catch(() => [] as RascunhoNfeResumo[]),
       ]);
-      setEmissoes(notas);
+      setEmissoes(notas.filter((n) => n.modelo === modelo));
       setRascunhos(listaRascunhos);
       setClientes(new Map(listaClientes.map((c) => [c.id, c])));
     } catch (e) {
@@ -144,16 +145,19 @@ export default function NotasNfePage() {
   return (
     <div>
       <CabecalhoPagina
-        titulo="Notas NF-e"
+        titulo="Gestão de notas"
         acoes={
           <>
-            <Link to="/emitir-nfe" className="acao-texto botao-link"><PackagePlus size={16} aria-hidden="true" />Emitir NF-e</Link>
+            {modelo === 65
+              ? <Link to="/emitir-nfce" className="acao-texto botao-link"><Receipt size={16} aria-hidden="true" />Emitir NFC-e</Link>
+              : <Link to="/emitir-nfe" className="acao-texto botao-link"><PackagePlus size={16} aria-hidden="true" />Emitir NF-e</Link>}
             <button className="acao-texto" onClick={carregar} disabled={carregando}>
               <RefreshCw size={16} aria-hidden="true" />{carregando ? "Atualizando" : "Atualizar"}
             </button>
           </>
         }
       />
+      {abasDocumento}
 
       {erro && (
         <div className="faixa faixa-erro" role="alert"><div><strong>Algo não deu certo</strong><p>{erro}</p></div></div>
@@ -185,14 +189,13 @@ export default function NotasNfePage() {
               <table>
                 <thead>
                   <tr>
-                    <th>Tipo</th><th>Resumo</th><th>Salvo por</th><th>Quando</th>
+                    <th>Resumo</th><th>Salvo por</th><th>Quando</th>
                     <th className="col-acoes"><span className="sr-only">Ações</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {rascunhos.map((r) => (
                     <tr key={r.id}>
-                      <td><span className="etiqueta-neutra">{r.modelo === 65 ? "NFC-e" : "NF-e"}</span></td>
                       <td>{r.resumo}</td>
                       <td className="col-secundaria">{r.atualizado_por_email}</td>
                       <td className="num col-secundaria">{dataHora(r.atualizado_em)}</td>
@@ -217,8 +220,8 @@ export default function NotasNfePage() {
           <div className="grade-vazia">Carregando notas…</div>
         ) : visiveis.length === 0 ? (
           <div className="grade-vazia">
-            <strong>{emissoes.length === 0 ? "Nenhuma NF-e emitida ainda." : `Nenhuma nota em “${abaAtiva.rotulo}”.`}</strong>
-            <Link to="/emitir-nfe">Emitir uma NF-e</Link>
+            <strong>{emissoes.length === 0 ? `Nenhuma ${nomeDocumento} emitida ainda.` : `Nenhuma nota em “${abaAtiva.rotulo}”.`}</strong>
+            <Link to={modelo === 65 ? "/emitir-nfce" : "/emitir-nfe"}>Emitir uma {nomeDocumento}</Link>
           </div>
         ) : (
           <div className="rolagem-tabela">
@@ -236,7 +239,6 @@ export default function NotasNfePage() {
                   <tr key={emissao.id}>
                     <td className="num">
                       {emissao.serie}/{emissao.numero}
-                      {emissao.modelo === 65 && <span className="etiqueta-neutra" style={{ marginLeft: "0.4rem" }}>NFC-e</span>}
                     </td>
                     <td>
                       <PilulaStatus status={emissao.status} />
@@ -332,7 +334,7 @@ export default function NotasNfePage() {
       )}
 
       {cancelandoId && (
-        <Modal titulo="Cancelar NF-e" aoFechar={() => { setCancelandoId(null); setJustificativa(""); }}>
+        <Modal titulo={`Cancelar ${nomeDocumento}`} aoFechar={() => { setCancelandoId(null); setJustificativa(""); }}>
           <p className="ajuda" style={{ marginTop: 0 }}>
             O pedido vai para a SEFAZ em seguida e a situação muda para “Cancelada” quando ela homologar.
             A SEFAZ aceita o cancelamento em até 24 horas após a autorização

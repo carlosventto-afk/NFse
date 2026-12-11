@@ -79,12 +79,12 @@ async function capturar(page: Page, nome: string) {
 
 const TELAS: Array<[string, string]> = [
   ["painel", "/painel"],
-  ["emissoes", "/emissoes"],
+  ["emissoes", "/notas?documento=nfse"],
   ["emissao-avulsa", "/emissao-avulsa"],
   ["importar", "/importar-csv"],
   ["clientes", "/clientes"],
   ["produtos", "/produtos"],
-  ["notas-nfe", "/notas-nfe"],
+  ["notas-nfe", "/notas?documento=nfe"],
   ["emitir-nfe", "/emitir-nfe"],
   ["emitir-nfce", "/emitir-nfce"],
   ["configuracoes", "/editar-empresa"],
@@ -142,7 +142,7 @@ test("tela login", async ({ page }) => {
 test.describe("mobile", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  for (const [nome, rota] of [["painel", "/painel"], ["emissoes", "/emissoes"]] as const) {
+  for (const [nome, rota] of [["painel", "/painel"], ["emissoes", "/notas?documento=nfse"]] as const) {
     test(`mobile ${nome}`, async ({ page }) => {
       await logado(page);
       await page.goto(rota);
@@ -248,7 +248,7 @@ test("salvar rascunho chama o servidor e mostra a hora", async ({ page }) => {
 
 test("aba Rascunhos lista e continua", async ({ page }) => {
   await logado(page);
-  await page.goto("/notas-nfe");
+  await page.goto("/notas?documento=nfce");
   await page.getByRole("tab", { name: /rascunhos/i }).click();
   await expect(page.getByText("NFC-e · 1 item · R$ 44,50")).toBeVisible();
   await capturar(page, "notas-nfe-rascunhos");
@@ -412,4 +412,76 @@ test("selo do topo ignora NF-e e NFC-e de quem so emite NFS-e", async ({ page })
   }));
   await page.goto("/painel");
   await expect(page.locator(".barra .selo-ambiente")).toHaveText("Produção");
+});
+
+async function empresaAtiva(page: Page, emite: { emite_nfse: boolean; emite_nfe: boolean; emite_nfce: boolean }) {
+  const { cnpj, razao_social, ambiente, ambiente_nfe, ambiente_nfce } = fx.EMPRESA_DETALHE;
+  await page.route("**/api/empresas/ativa", (route) => json(route, { cnpj, razao_social, ambiente, ambiente_nfe, ambiente_nfce, ...emite }));
+}
+
+const abasDocumento = (page: Page) => page.getByRole("tablist", { name: "Documento" });
+
+test("gestao de notas separa NFS-e, NF-e e NFC-e", async ({ page }) => {
+  await logado(page);
+  await page.goto("/notas");
+  await expect(page.getByRole("heading", { level: 1, name: "Gestão de notas" })).toBeVisible();
+  await expect(abasDocumento(page).getByRole("tab", { name: "NFS-e" })).toHaveAttribute("aria-selected", "true");
+  await abasDocumento(page).getByRole("tab", { name: "NF-e", exact: true }).click();
+  await expect(page).toHaveURL(/documento=nfe$/);
+  await expect(page.getByRole("main").getByRole("link", { name: "Emitir NF-e" })).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(5);
+  await abasDocumento(page).getByRole("tab", { name: "NFC-e" }).click();
+  await expect(page).toHaveURL(/documento=nfce$/);
+  await expect(page.getByRole("main").getByRole("link", { name: "Emitir NFC-e" })).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await capturar(page, "gestao-notas-nfce");
+});
+
+test("rotas antigas levam para a aba certa", async ({ page }) => {
+  await logado(page);
+  await page.goto("/emissoes?status=rejeitada");
+  await expect(page).toHaveURL(/\/notas\?documento=nfse&status=rejeitada$/);
+  await expect(page.getByRole("tab", { name: /^Rejeitadas/ })).toHaveAttribute("aria-selected", "true");
+  await page.goto("/notas-nfe");
+  await expect(page).toHaveURL(/\/notas\?documento=nfe$/);
+  await expect(page.getByRole("main").getByRole("link", { name: "Emitir NF-e" })).toBeVisible();
+});
+
+test("situacao da NFS-e preserva o documento", async ({ page }) => {
+  await logado(page);
+  await page.goto("/notas?documento=nfse");
+  await page.getByRole("tab", { name: /^Autorizadas/ }).click();
+  await expect(page).toHaveURL(/documento=nfse/);
+  await expect(page).toHaveURL(/status=autorizada/);
+  await expect(abasDocumento(page).getByRole("tab", { name: "NFS-e" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("abas seguem os documentos da empresa", async ({ page }) => {
+  await logado(page);
+  await empresaAtiva(page, { emite_nfse: true, emite_nfe: true, emite_nfce: false });
+  await page.goto("/notas");
+  await expect(abasDocumento(page).getByRole("tab", { name: "NF-e", exact: true })).toBeVisible();
+  await expect(abasDocumento(page).getByRole("tab", { name: "NFC-e" })).toHaveCount(0);
+
+  await empresaAtiva(page, { emite_nfse: true, emite_nfe: false, emite_nfce: false });
+  await page.goto("/notas");
+  await expect(page.getByRole("heading", { level: 1, name: "Gestão de notas" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Emitir nota avulsa" })).toBeVisible();
+  await expect(abasDocumento(page)).toHaveCount(0);
+
+  await empresaAtiva(page, { emite_nfse: false, emite_nfe: true, emite_nfce: false });
+  await page.goto("/notas");
+  await expect(page.getByRole("main").getByRole("link", { name: "Emitir NF-e" })).toBeVisible();
+  await expect(page).toHaveURL(/\/notas$/);
+});
+
+test("rascunhos ficam na aba do documento", async ({ page }) => {
+  await logado(page);
+  await page.goto("/notas?documento=nfe");
+  await page.getByRole("tab", { name: /rascunhos/i }).click();
+  await expect(page.getByText("NF-e · 2 itens · R$ 120,30")).toBeVisible();
+  await expect(page.getByText("NFC-e · 1 item · R$ 44,50")).toHaveCount(0);
+  await abasDocumento(page).getByRole("tab", { name: "NFC-e" }).click();
+  // Trocar de documento volta para "Todas"
+  await expect(page.getByRole("tab", { name: /^Todas/ })).toHaveAttribute("aria-selected", "true");
 });

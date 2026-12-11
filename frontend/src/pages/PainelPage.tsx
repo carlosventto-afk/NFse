@@ -163,23 +163,23 @@ export default function PainelPage() {
       {resumo && (
         <>
           <div className="tiles">
-            <Tile valor={formatarInteiro(resumo.total_notas)} rotulo="Notas na competência" para="/emissoes" />
+            <Tile valor={formatarInteiro(resumo.total_notas)} rotulo="Notas na competência" para="/notas?documento=nfse" />
             <Tile valor={formatarMoeda(resumo.valor_total)} rotulo="Valor total" compacto />
             <Tile
               valor={formatarInteiro(aguardando)} rotulo="Aguardando emissão"
-              tom="tom-acao" ativo={aguardando > 0} para="/emissoes?status=aguardando_emissao"
+              tom="tom-acao" ativo={aguardando > 0} para="/notas?documento=nfse&status=aguardando_emissao"
             />
             <Tile
               valor={formatarInteiro(processando)} rotulo="Em processamento"
-              tom="tom-sefin" ativo={processando > 0} para="/emissoes?status=pendente"
+              tom="tom-sefin" ativo={processando > 0} para="/notas?documento=nfse&status=pendente"
             />
             <Tile
               valor={formatarInteiro(rejeitadas)} rotulo="Rejeitadas"
-              tom="tom-erro" ativo={rejeitadas > 0} para="/emissoes?status=rejeitada"
+              tom="tom-erro" ativo={rejeitadas > 0} para="/notas?documento=nfse&status=rejeitada"
             />
             <Tile
               valor={formatarInteiro(autorizadas)} rotulo="Autorizadas"
-              tom="tom-ok" ativo={autorizadas > 0} para="/emissoes?status=autorizada"
+              tom="tom-ok" ativo={autorizadas > 0} para="/notas?documento=nfse&status=autorizada"
             />
           </div>
 

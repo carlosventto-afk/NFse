@@ -105,7 +105,7 @@ export default function ImportarCsvPage() {
             <strong>{plural(criadas.total_notas, "nota criada", "notas criadas")}, total {formatarMoeda(criadas.valor_total)}</strong>
             <p>Elas estão aguardando emissão. Nada foi enviado à prefeitura ainda.</p>
           </div>
-          <Link to="/emissoes?status=aguardando_emissao" className="acao-texto botao-link faixa-acao">
+          <Link to="/notas?documento=nfse&status=aguardando_emissao" className="acao-texto botao-link faixa-acao">
             Ver e emitir
           </Link>
         </div>

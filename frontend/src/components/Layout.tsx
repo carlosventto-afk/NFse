@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Building2, ChevronDown, ChevronsLeft, ChevronsRight, FilePlus2, FileText, LayoutDashboard,
-  Menu, PackagePlus, Package, Receipt, Search, Settings, Tag, Upload, Users, type LucideIcon,
+  Menu, PackagePlus, Receipt, Search, Settings, Tag, Upload, Users, type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { obterEmpresaAtiva } from "../api/empresas";
@@ -24,13 +24,12 @@ interface ItemNav {
 const GRUPOS_NAV: ItemNav[][] = [
   [
     { to: "/painel", label: "Painel", icone: LayoutDashboard, termos: "dashboard resumo inicio" },
-    { to: "/emissoes", label: "Emissões", icone: FileText, termos: "notas nfse lista rejeitadas autorizadas" },
+    { to: "/notas", label: "Gestão de notas", icone: FileText, termos: "emissoes notas nfse nfe nfce danfe cupom rascunho lista rejeitadas autorizadas" },
     { to: "/emissao-avulsa", label: "Emitir nota avulsa", icone: FilePlus2, termos: "nova nfse manual emissao" },
     { to: "/importar-csv", label: "Importar vendas", icone: Upload, termos: "stone planilha csv xlsx relatorio" },
     { to: "/clientes", label: "Clientes", icone: Users, termos: "tomador cadastro" },
   ],
   [
-    { to: "/notas-nfe", label: "Notas NF-e", icone: Package, termos: "mercadoria danfe" },
     { to: "/emitir-nfe", label: "Emitir NF-e", icone: PackagePlus, termos: "mercadoria nova" },
     { to: "/emitir-nfce", label: "Emitir NFC-e", icone: Receipt, termos: "cupom consumidor balcao" },
     { to: "/produtos", label: "Produtos", icone: Tag, termos: "ncm cfop combustivel anp" },

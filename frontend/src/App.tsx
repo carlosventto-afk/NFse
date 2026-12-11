@@ -12,12 +12,11 @@ import CadastroEmpresaPage from "./pages/CadastroEmpresaPage";
 import EditarEmpresaPage from "./pages/EditarEmpresaPage";
 import ClientesPage from "./pages/ClientesPage";
 import ImportarCsvPage from "./pages/ImportarCsvPage";
-import EmissoesPage from "./pages/EmissoesPage";
+import GestaoNotasPage, { RedirecionarParaNotas } from "./pages/GestaoNotasPage";
 import EmissaoAvulsaPage from "./pages/EmissaoAvulsaPage";
 import PainelPage from "./pages/PainelPage";
 import ProdutosPage from "./pages/ProdutosPage";
 import EmissaoNfePage from "./pages/EmissaoNfePage";
-import NotasNfePage from "./pages/NotasNfePage";
 
 export default function App() {
   return (
@@ -34,7 +33,8 @@ export default function App() {
             <Route path="/admin-plataforma" element={<AdminPlataformaPage />} />
             <Route element={<Layout />}>
               <Route path="/painel" element={<PainelPage />} />
-              <Route path="/emissoes" element={<EmissoesPage />} />
+              <Route path="/notas" element={<GestaoNotasPage />} />
+              <Route path="/emissoes" element={<RedirecionarParaNotas documento="nfse" />} />
               <Route path="/emissao-avulsa" element={<EmissaoAvulsaPage />} />
               <Route path="/cadastro-empresa" element={<CadastroEmpresaPage />} />
               <Route path="/editar-empresa" element={<EditarEmpresaPage />} />
@@ -44,7 +44,7 @@ export default function App() {
               <Route path="/produtos" element={<ProdutosPage />} />
               <Route path="/emitir-nfe" element={<EmissaoNfePage modelo={55} />} />
               <Route path="/emitir-nfce" element={<EmissaoNfePage key="nfce" modelo={65} />} />
-              <Route path="/notas-nfe" element={<NotasNfePage />} />
+              <Route path="/notas-nfe" element={<RedirecionarParaNotas documento="nfe" />} />
             </Route>
           </Route>
         </Routes>
