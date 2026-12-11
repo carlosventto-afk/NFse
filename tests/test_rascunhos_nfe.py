@@ -123,3 +123,67 @@ async def test_dados_acima_de_64kb_e_modelo_invalido_sao_recusados(db_session):
         json={"modelo": 65, "dados": [1, 2], "resumo": "x"},
     )
     assert nao_objeto.status_code == 422
+
+
+# --- Emissao a partir de rascunho --------------------------------------------
+
+
+async def _corpo_emissao(db_session, empresa, rascunho_id):
+    cliente = await _criar_cliente(db_session, empresa)
+    produto = await _criar_produto(db_session, empresa, valor_unitario_padrao=Decimal("10"))
+    return {
+        "cliente_id": str(cliente.id),
+        "itens": [{"produto_id": str(produto.id), "quantidade": "1"}],
+        "rascunho_id": rascunho_id,
+    }
+
+
+@pytest.mark.asyncio
+async def test_emitir_com_rascunho_apaga_o_rascunho(db_session):
+    empresa, token = await criar_empresa_e_token(db_session)
+    rascunho = await _criar_rascunho(db_session, token, modelo=55)
+
+    resposta = await _requisitar(
+        db_session, "POST", "/api/emissoes-nfe", token,
+        json=await _corpo_emissao(db_session, empresa, rascunho["id"]),
+    )
+
+    assert resposta.status_code == 201, resposta.text
+    depois = await _requisitar(db_session, "GET", f"/api/rascunhos-nfe/{rascunho['id']}", token)
+    assert depois.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_emitir_duas_vezes_do_mesmo_rascunho_da_409_e_nao_cria_segunda_nota(db_session):
+    empresa, token = await criar_empresa_e_token(db_session)
+    rascunho = await _criar_rascunho(db_session, token, modelo=55)
+    corpo = await _corpo_emissao(db_session, empresa, rascunho["id"])
+
+    primeira = await _requisitar(db_session, "POST", "/api/emissoes-nfe", token, json=corpo)
+    segunda = await _requisitar(db_session, "POST", "/api/emissoes-nfe", token, json=corpo)
+
+    assert primeira.status_code == 201, primeira.text
+    assert segunda.status_code == 409
+    detalhe = segunda.json()["detail"]
+    assert "rascunho" in detalhe and "Notas NF-e" in detalhe
+    emissoes = (await db_session.execute(select(EmissaoNfe))).scalars().all()
+    assert len(emissoes) == 1
+    await db_session.refresh(empresa)
+    assert empresa.proximo_numero_nfe == 2
+
+
+@pytest.mark.asyncio
+async def test_rascunho_de_outra_empresa_na_emissao_da_409(db_session):
+    empresa_a, token_a = await criar_empresa_e_token(db_session, cnpj="11111111000111", email="a@teste.com")
+    _b, token_b = await criar_empresa_e_token(db_session, cnpj="22222222000122", email="b@teste.com")
+    de_b = await _criar_rascunho(db_session, token_b, modelo=55)
+
+    resposta = await _requisitar(
+        db_session, "POST", "/api/emissoes-nfe", token_a,
+        json=await _corpo_emissao(db_session, empresa_a, de_b["id"]),
+    )
+
+    assert resposta.status_code == 409
+    assert (await db_session.execute(select(EmissaoNfe))).scalars().all() == []
+    ainda_existe = await _requisitar(db_session, "GET", f"/api/rascunhos-nfe/{de_b['id']}", token_b)
+    assert ainda_existe.status_code == 200

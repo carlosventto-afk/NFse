@@ -508,6 +508,8 @@ class EmissaoNfeIn(BaseModel):
     modalidade_frete: int = Field(default=9)
     forma_pagamento: str = Field(default="17")
     informacoes_complementares: str | None = Field(default=None, max_length=5000)
+    # Rascunho de onde a nota veio: e apagado junto com a criacao da emissao.
+    rascunho_id: uuid.UUID | None = None
 
     @field_validator("indicador_presenca")
     @classmethod

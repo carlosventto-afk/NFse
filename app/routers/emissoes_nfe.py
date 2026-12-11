@@ -21,7 +21,7 @@ from app.crypto import decifrar
 from app.danfe_nfce import gerar_danfe_nfce
 from app.danfe_nfe import gerar_danfe_fallback
 from app.db import get_db
-from app.models import Cliente, EmissaoNfe, Empresa, ItemEmissaoNfe, Produto, StatusEmissao
+from app.models import Cliente, EmissaoNfe, Empresa, ItemEmissaoNfe, Produto, RascunhoNfe, StatusEmissao
 from app.numeracao import reservar_proximo_numero_nfce, reservar_proximo_numero_nfe
 from app.schemas import (
     VALOR_MAXIMO, CancelarEmissaoNfeIn, EmissaoNfeIn, EmissaoNfeOut, ItemEmissaoNfeOut, StatusSefazOut,
@@ -105,6 +105,24 @@ async def criar_emissao_nfe(
     contexto: ContextoAutenticado = Depends(get_empresa_ativa),
     session: AsyncSession = Depends(get_db),
 ) -> EmissaoNfeOut:
+    rascunho = None
+    if dados.rascunho_id is not None:
+        # FOR UPDATE: duas emissoes simultaneas do mesmo rascunho se
+        # serializam aqui; a segunda ja nao o encontra e recebe 409 -- nunca
+        # duas notas (resposta perdida + novo clique).
+        rascunho = (await session.execute(
+            select(RascunhoNfe)
+            .where(RascunhoNfe.id == dados.rascunho_id, RascunhoNfe.empresa_id == contexto.empresa_id)
+            .with_for_update()
+        )).scalar_one_or_none()
+        if rascunho is None:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Esta nota já foi emitida a partir deste rascunho, ou ele foi excluído "
+                    "— confira em Notas NF-e antes de emitir de novo"
+                ),
+            )
     cliente = None
     if dados.cliente_id is not None:
         cliente = await session.get(Cliente, dados.cliente_id)
@@ -191,6 +209,8 @@ async def criar_emissao_nfe(
     ids_itens = sorted(uuid.uuid4() for _ in itens_resolvidos)
     for id_item, item in zip(ids_itens, itens_resolvidos):
         session.add(ItemEmissaoNfe(id=id_item, emissao_nfe_id=emissao.id, **item))
+    if rascunho is not None:
+        await session.delete(rascunho)
     await session.commit()
     await session.refresh(emissao)
     return (await _serializar(session, [emissao]))[0]
