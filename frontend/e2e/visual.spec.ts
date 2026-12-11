@@ -484,6 +484,9 @@ test("rascunhos ficam na aba do documento", async ({ page }) => {
   await abasDocumento(page).getByRole("tab", { name: "NFC-e" }).click();
   // Trocar de documento volta para "Todas"
   await expect(page.getByRole("tab", { name: /^Todas/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: /rascunhos/i }).click();
+  await expect(page.getByText("NFC-e · 1 item · R$ 44,50")).toBeVisible();
+  await expect(page.getByText("NF-e · 2 itens · R$ 120,30")).toHaveCount(0);
 });
 
 test("topo mostra o email do usuario", async ({ page }) => {
@@ -492,4 +495,45 @@ test("topo mostra o email do usuario", async ({ page }) => {
   const botao = page.getByRole("banner").getByRole("button", { name: /operador@exemplo\.com\.br/ });
   await expect(botao).toBeVisible();
   await expect(page.getByRole("banner")).not.toContainText(fx.USUARIO_ID);
+});
+
+async function empresaAtivaSegurada(page: Page, emite: { emite_nfse: boolean; emite_nfe: boolean; emite_nfce: boolean }) {
+  let liberar!: () => void;
+  const liberada = new Promise<void>((r) => { liberar = r; });
+  const { cnpj, razao_social, ambiente, ambiente_nfe, ambiente_nfce } = fx.EMPRESA_DETALHE;
+  await page.route("**/api/empresas/ativa", async (route) => {
+    await liberada;
+    await json(route, { cnpj, razao_social, ambiente, ambiente_nfe, ambiente_nfce, ...emite });
+  });
+  return liberar;
+}
+
+test("empresa sem NFS-e nao ve a lista de NFS-e enquanto carrega", async ({ page }) => {
+  await logado(page);
+  const liberar = await empresaAtivaSegurada(page, { emite_nfse: false, emite_nfe: true, emite_nfce: true });
+  const pedidosNfse: string[] = [];
+  page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/emissoes") pedidosNfse.push(r.url()); });
+  await page.goto("/notas");
+  await expect(page.getByRole("heading", { level: 1, name: "Gestão de notas" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Emitir nota avulsa" })).toHaveCount(0);
+  liberar();
+  await expect(page.getByRole("main").getByRole("link", { name: "Emitir NF-e" })).toBeVisible();
+  expect(pedidosNfse).toEqual([]);
+});
+
+test("link direto para NFC-e abre a NFC-e antes da empresa carregar", async ({ page }) => {
+  await logado(page);
+  const liberar = await empresaAtivaSegurada(page, { emite_nfse: true, emite_nfe: true, emite_nfce: true });
+  await page.goto("/notas?documento=nfce");
+  await expect(page.getByRole("main").getByRole("link", { name: "Emitir NFC-e" })).toBeVisible();
+  liberar();
+  await expect(abasDocumento(page).getByRole("tab", { name: "NFC-e" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("falha ao carregar a empresa mostra os tres documentos", async ({ page }) => {
+  await logado(page);
+  await page.route("**/api/empresas/ativa", (route) => json(route, { detail: "erro" }, 500));
+  await page.goto("/notas");
+  await expect(abasDocumento(page).getByRole("tab")).toHaveCount(3);
+  await expect(abasDocumento(page).getByRole("tab", { name: "NFS-e" })).toHaveAttribute("aria-selected", "true");
 });

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { obterEmpresaAtiva } from "../api/empresas";
 import type { EmpresaAtiva } from "../api/types";
+import CabecalhoPagina from "../components/CabecalhoPagina";
 import { documentoAtivo, documentosDisponiveis, ROTULOS_DOCUMENTO, type Documento } from "../lib/documentos";
 import EmissoesPage from "./EmissoesPage";
 import NotasNfePage from "./NotasNfePage";
@@ -11,7 +12,8 @@ import NotasNfePage from "./NotasNfePage";
  * a lista desenhar logo abaixo do cabecalho. */
 export default function GestaoNotasPage() {
   const [parametros, setParametros] = useSearchParams();
-  const [empresa, setEmpresa] = useState<EmpresaAtiva | null>(null);
+  // undefined = carregando; null = falhou (mostra os tres documentos).
+  const [empresa, setEmpresa] = useState<EmpresaAtiva | null | undefined>(undefined);
 
   useEffect(() => {
     let cancelado = false;
@@ -21,8 +23,19 @@ export default function GestaoNotasPage() {
     return () => { cancelado = true; };
   }, []);
 
-  const disponiveis = documentosDisponiveis(empresa);
-  const ativo = documentoAtivo(parametros.get("documento"), disponiveis);
+  const param = parametros.get("documento");
+  const disponiveis = documentosDisponiveis(empresa ?? null);
+  // Enquanto a empresa carrega so abre a aba pedida no endereco; sem ela,
+  // espera: abrir a NFS-e e trocar depois faria a lista errada piscar.
+  if (empresa === undefined && !disponiveis.some((d) => d === param)) {
+    return (
+      <div>
+        <CabecalhoPagina titulo="Gestão de notas" />
+        <div className="grade-vazia">Carregando notas…</div>
+      </div>
+    );
+  }
+  const ativo = documentoAtivo(param, disponiveis);
 
   // Trocar de documento zera os filtros da aba anterior (situacao etc.).
   const escolher = (doc: Documento) => setParametros({ documento: doc });
