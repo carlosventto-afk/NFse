@@ -1,3 +1,5 @@
+import type { DadosItemNfe } from "./emissoesNfe";
+
 export interface TokenOut {
   access_token: string;
   token_type: string;
@@ -261,4 +263,28 @@ export interface EmpresaDetalhe {
   aliquota_credito_sn: string | null;
   nfce_id_csc: string | null;
   nfce_csc_configurado: boolean;
+}
+
+// Estado do formulario de Emitir NF-e/NFC-e guardado num rascunho. O backend
+// nao interpreta: quem valida e a emissao.
+export interface DadosFormNfe {
+  cliente_id: string | null;
+  itens: DadosItemNfe[];
+  natureza_operacao: string;
+  indicador_presenca: number;
+  modalidade_frete: number;
+  forma_pagamento: string;
+  informacoes_complementares: string;
+}
+
+export interface RascunhoNfeResumo {
+  id: string;
+  modelo: 55 | 65;
+  resumo: string;
+  atualizado_em: string;
+  atualizado_por_email: string;
+}
+
+export interface RascunhoNfe extends RascunhoNfeResumo {
+  dados: DadosFormNfe;
 }
