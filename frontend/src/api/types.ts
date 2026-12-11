@@ -212,7 +212,11 @@ export interface Numeracao {
 export interface EmpresaAtiva {
   cnpj: string;
   razao_social: string | null;
+  // `ambiente` é o da NFS-e; NF-e e NFC-e têm o seu.
   ambiente: string;
+  ambiente_nfe: string;
+  ambiente_nfce: string;
+  emite_nfse: boolean;
 }
 
 export interface EmpresaResumo {
@@ -246,6 +250,8 @@ export interface EmpresaDetalhe {
   descricao_servico_padrao: string;
   emite_nfse: boolean;
   ambiente: string;
+  ambiente_nfe: string;
+  ambiente_nfce: string;
   certificado_valido_ate: string;
   razao_social: string | null;
   logradouro: string | null;

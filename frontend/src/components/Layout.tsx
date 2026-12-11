@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { obterEmpresaAtiva } from "../api/empresas";
+import { ambientesPorDocumento, nomeAmbiente } from "../lib/ambiente";
 import type { EmpresaAtiva } from "../api/types";
 import { formatarDocumento } from "../lib/formato";
 import LogoVTR from "./LogoVTR";
@@ -188,7 +189,13 @@ export default function Layout() {
   }
 
   const cnpj = empresa?.cnpj ?? empresaAtiva?.cnpj;
-  const producao = empresa?.ambiente === "producao";
+  // Cada documento tem o seu ambiente: um selo só quando todos coincidem,
+  // "Ambientes mistos" (com o detalhe no title) quando não.
+  const ambientes = empresa ? ambientesPorDocumento(empresa) : [];
+  const unicos = new Set(ambientes.map(([, amb]) => amb));
+  const misto = unicos.size > 1;
+  const producao = !misto && unicos.has("producao");
+  const detalheAmbientes = ambientes.map(([doc, amb]) => `${doc}: ${nomeAmbiente(amb).toLowerCase()}`).join(" · ");
 
   return (
     <div className={`shell${menuAberto ? " menu-aberto" : ""}${recolhido ? " menu-recolhido" : ""}`}>
@@ -235,9 +242,11 @@ export default function Layout() {
             <div className="barra-segmento">
               <span
                 className={`selo-ambiente${producao ? "" : " homologacao"}`}
-                title={producao ? "Notas emitidas aqui tem valor fiscal" : "Ambiente de testes: notas sem valor fiscal"}
+                title={misto
+                  ? detalheAmbientes
+                  : producao ? "Notas emitidas aqui tem valor fiscal" : "Ambiente de testes: notas sem valor fiscal"}
               >
-                {producao ? "Produção" : "Homologação"}
+                {misto ? "Ambientes mistos" : producao ? "Produção" : "Homologação"}
               </span>
             </div>
           )}

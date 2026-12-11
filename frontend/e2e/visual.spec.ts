@@ -21,8 +21,8 @@ async function mockarApi(page: Page) {
     if (caminho === "/api/empresas" && metodo === "GET") return json(route, [{ id: "e1", cnpj: "12345678000199", razao_social: "Lavanderia Exemplo Ltda" }]);
     if (caminho === "/api/planos") return json(route, [{ id: "p1", nome: "Basico", limite_empresas: 1 }, { id: "p2", nome: "Profissional", limite_empresas: 5 }]);
     if (caminho === "/api/empresas/ativa") {
-      const { cnpj, razao_social, ambiente } = fx.EMPRESA_DETALHE;
-      return json(route, { cnpj, razao_social, ambiente });
+      const { cnpj, razao_social, ambiente, ambiente_nfe, ambiente_nfce, emite_nfse } = fx.EMPRESA_DETALHE;
+      return json(route, { cnpj, razao_social, ambiente, ambiente_nfe, ambiente_nfce, emite_nfse });
     }
     if (caminho === "/api/empresas/numeracao") return json(route, fx.NUMERACAO);
     if (caminho === "/api/empresas/numeracao-nfe") return json(route, fx.NUMERACAO_NFE);
@@ -152,7 +152,7 @@ test.describe("mobile", () => {
 test("tela configuracoes nfe com teste da sefaz", async ({ page }) => {
   await logado(page);
   await page.goto("/editar-empresa#nfe");
-  await page.getByRole("button", { name: /testar conexão/i }).click();
+  await page.locator("#nfe").getByRole("button", { name: /testar conexão/i }).click();
   await page.getByText(/conectado/i).waitFor();
   await page.locator("#nfe").screenshot({ path: `${PASTA}/configuracoes-nfe.png` });
 });
@@ -342,4 +342,61 @@ test("alteracao local nao enviada vence mesmo com o relogio do computador atrasa
   await page.goto("/emitir-nfce?rascunho=r1");
   await expect(page.locator('[id^="qtd-"]').first()).toHaveValue("7");
   await expect(page.getByText(/ainda não enviadas/i)).toBeVisible();
+});
+
+
+// --- Configuracoes separadas de NF-e e NFC-e ---------------------------------
+
+test("configuracoes tem ambiente proprio na NF-e e na NFC-e", async ({ page }) => {
+  await logado(page);
+  await page.route("**/api/empresas/mim", (route) =>
+    route.request().method() === "PUT" ? json(route, fx.EMPRESA_DETALHE) : route.fallback());
+  await page.goto("/editar-empresa");
+  await expect(page.locator("#ambiente_nfe")).toHaveValue("producao");
+  await expect(page.locator("#ambiente_nfce")).toHaveValue("homologacao");
+  await page.locator("#ambiente_nfce").selectOption("producao");
+  const pedido = page.waitForRequest((r) => r.url().endsWith("/api/empresas/mim") && r.method() === "PUT");
+  await page.getByRole("button", { name: /salvar configurações/i }).click();
+  const corpo = (await pedido).postData() ?? "";
+  expect(corpo).toMatch(/name="ambiente_nfe"\r\n\r\nproducao/);
+  expect(corpo).toMatch(/name="ambiente_nfce"\r\n\r\nproducao/);
+  expect(corpo).toMatch(/name="ambiente"\r\n\r\nproducao/);
+  await page.locator("#nfe").screenshot({ path: `${PASTA}/configuracoes-nfe-separada.png` });
+  await page.locator("#nfce").screenshot({ path: `${PASTA}/configuracoes-nfce.png` });
+});
+
+test("testar conexao da NFC-e chama modelo 65", async ({ page }) => {
+  await logado(page);
+  await page.goto("/editar-empresa#nfce");
+  const pedido = page.waitForRequest((r) => r.url().includes("/api/emissoes-nfe/sefaz/status?modelo=65"));
+  await page.locator("#nfce").getByRole("button", { name: /testar conexão/i }).click();
+  await pedido;
+  await expect(page.locator("#nfce").getByText(/conectado/i)).toBeVisible();
+});
+
+test("emitir nfce mostra selo de homologacao", async ({ page }) => {
+  await logado(page);
+  await page.goto("/emitir-nfce");
+  await expect(page.getByText("Homologação — sem valor fiscal")).toBeVisible();
+  await page.goto("/emitir-nfe");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText("Homologação — sem valor fiscal")).toHaveCount(0);
+  await expect(page.locator(".cabecalho-pagina").getByText("Produção")).toBeVisible();
+});
+
+test("selo do topo mostra ambientes mistos", async ({ page }) => {
+  await logado(page);
+  await page.goto("/painel");
+  await expect(page.locator(".barra .selo-ambiente")).toHaveText("Ambientes mistos");
+  await expect(page.locator(".barra .selo-ambiente")).toHaveAttribute("title", /NFC-e: homologação/);
+});
+
+test("selo do topo mostra um so ambiente quando todos iguais", async ({ page }) => {
+  await logado(page);
+  await page.route("**/api/empresas/ativa", (route) => json(route, {
+    cnpj: "12345678000199", razao_social: "Lavanderia Exemplo Ltda",
+    ambiente: "producao", ambiente_nfe: "producao", ambiente_nfce: "producao", emite_nfse: true,
+  }));
+  await page.goto("/painel");
+  await expect(page.locator(".barra .selo-ambiente")).toHaveText("Produção");
 });

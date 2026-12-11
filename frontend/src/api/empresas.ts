@@ -33,6 +33,9 @@ export interface DadosEmpresaForm {
 
 // Emitente da NF-e: só existem na edição (a criação continua com o mínimo da NFS-e).
 export interface DadosNfeEmpresa {
+  // Ambiente próprio de cada modelo (o `ambiente` do formulário é o da NFS-e).
+  ambiente_nfe: string;
+  ambiente_nfce: string;
   uf: string;
   crt: string;
   inscricao_estadual: string;

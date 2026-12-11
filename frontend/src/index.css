@@ -305,6 +305,13 @@ button.barra-segmento:hover { background: var(--mare-escuro); }
 .selo-ambiente.homologacao { background: #f6c76b; border-color: #f6c76b; color: #3d2a00; }
 .selo-ambiente.homologacao::before { background: #8a5a0a; }
 
+/* Selo do ambiente nas telas de emissão: discreto em produção, chamativo em homologação. */
+.selo-emissao { font-size: 13px; color: var(--ardosia); }
+.selo-emissao.homologacao {
+  padding: 4px 12px; border-radius: 100px; font-weight: 600;
+  background: #f6c76b; color: #3d2a00;
+}
+
 .menu-usuario { position: relative; display: flex; }
 .menu-usuario-painel {
   position: absolute;

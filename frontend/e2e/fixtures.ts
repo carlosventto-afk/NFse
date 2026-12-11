@@ -43,6 +43,8 @@ export const EMPRESA_DETALHE = {
   descricao_servico_padrao: "Servico de lavagem de roupa",
   emite_nfse: true,
   ambiente: "producao",
+  ambiente_nfe: "producao",
+  ambiente_nfce: "homologacao",
   certificado_valido_ate: "2027-08-14T00:00:00Z",
   razao_social: "Lavanderia Exemplo Ltda",
   logradouro: "Travessa Exemplo",

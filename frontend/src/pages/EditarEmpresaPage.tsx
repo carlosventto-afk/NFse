@@ -17,7 +17,9 @@ const SECOES: Array<[string, string]> = [
   ["tributacao", "Tributação"],
   ["reforma", "Reforma tributária"],
   ["numeracao", "NFS-e"],
+  ["emitente", "Emitente NF-e/NFC-e"],
   ["nfe", "NF-e"],
+  ["nfce", "NFC-e"],
   ["provedor", "Provedor"],
   ["certificado", "Certificado"],
 ];
@@ -32,11 +34,83 @@ const VAZIO: DadosEdicaoEmpresa = {
   op_simp_nac: "3", regime_apuracao_sn: "", codigo_tributacao: "", codigo_tributacao_municipal: "",
   cnae: "", nbs_code: "", aliquota_iss: "", ibs_cbs_cst: "", ibs_cbs_classificacao: "", ibs_cbs_codigo_indicador_operacao: "",
   descricao_servico_padrao: "", emite_nfse: "true", ambiente: "homologacao",
+  ambiente_nfe: "homologacao", ambiente_nfce: "homologacao",
   senha_certificado: "",
   provedor_emissao: "direto", razao_social: "", logradouro: "", numero: "", complemento: "", bairro: "", cep: "",
   uf: "", crt: "", inscricao_estadual: "", nome_fantasia: "", telefone: "", aliquota_credito_sn: "",
   nfce_id_csc: "", nfce_csc: "",
 };
+
+// Teste de conexão por modelo: NF-e e NFC-e usam servidores diferentes na SEFAZ.
+function TesteConexaoSefaz({ modelo }: { modelo: 55 | 65 }) {
+  const nome = modelo === 65 ? "NFC-e" : "NF-e";
+  const [status, setStatus] = useState<StatusSefaz | null>(null);
+  const [erroTeste, setErroTeste] = useState<string | null>(null);
+  const [testando, setTestando] = useState(false);
+
+  async function testar() {
+    setTestando(true);
+    setStatus(null);
+    setErroTeste(null);
+    try {
+      setStatus(await testarConexaoSefaz(modelo));
+    } catch (e) {
+      setErroTeste(e instanceof Error ? e.message : "Não foi possível testar a conexão");
+    } finally {
+      setTestando(false);
+    }
+  }
+
+  return (
+    <div className="subsecao-config">
+      <h3>Conexão com a SEFAZ</h3>
+      <p className="ajuda">
+        Consulta se o serviço de {nome} está no ar, usando o certificado e o ambiente da {nome} já salvos.
+        Não emite nada. Salve antes se mudou o certificado ou o ambiente.
+      </p>
+      <div className="teste-sefaz">
+        <button type="button" className="secundario" onClick={testar} disabled={testando}>
+          <PlugZap size={16} aria-hidden="true" />{testando ? "Consultando a SEFAZ…" : "Testar conexão"}
+        </button>
+        {status && (
+          <div className={`faixa ${status.em_operacao ? "faixa-ok" : "faixa-erro"}`} role="status">
+            {status.em_operacao
+              ? <CircleCheck size={18} aria-hidden="true" />
+              : <TriangleAlert size={18} aria-hidden="true" />}
+            <div>
+              <strong>
+                {status.em_operacao ? "Conectado. A SEFAZ está recebendo notas." : "A SEFAZ não confirmou a conexão"}
+              </strong>
+              <p>
+                {NOME_AUTORIZADOR[status.autorizador] ?? `SEFAZ ${status.autorizador}`},{" "}
+                {status.ambiente === "producao" ? "produção" : "homologação"}:{" "}
+                {status.codigo ? `${status.codigo} — ` : ""}{status.mensagem}
+              </p>
+            </div>
+          </div>
+        )}
+        {erroTeste && (
+          <div className="faixa faixa-erro" role="alert">
+            <TriangleAlert size={18} aria-hidden="true" />
+            <div><strong>Não foi possível testar</strong><p>{erroTeste}</p></div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CampoAmbiente({ id, valor, aoMudar }: { id: string; valor: string; aoMudar: (v: string) => void }) {
+  return (
+    <div className="form-linha">
+      <label htmlFor={id}>Ambiente</label>
+      <select id={id} value={valor} onChange={(e) => aoMudar(e.target.value)}>
+        <option value="homologacao">Homologação (testes, sem valor fiscal)</option>
+        <option value="producao">Produção</option>
+      </select>
+    </div>
+  );
+}
 
 export default function EditarEmpresaPage() {
   const [dados, setDados] = useState<DadosEdicaoEmpresa>(VAZIO);
@@ -55,9 +129,6 @@ export default function EditarEmpresaPage() {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [sucesso, setSucesso] = useState<string | null>(null);
-  const [statusSefaz, setStatusSefaz] = useState<StatusSefaz | null>(null);
-  const [erroSefaz, setErroSefaz] = useState<string | null>(null);
-  const [testando, setTestando] = useState(false);
   const [cscConfigurado, setCscConfigurado] = useState(false);
 
   useEffect(() => {
@@ -81,6 +152,8 @@ export default function EditarEmpresaPage() {
           descricao_servico_padrao: empresa.descricao_servico_padrao,
           emite_nfse: empresa.emite_nfse ? "true" : "false",
           ambiente: empresa.ambiente,
+          ambiente_nfe: empresa.ambiente_nfe,
+          ambiente_nfce: empresa.ambiente_nfce,
           senha_certificado: "",
           provedor_emissao: empresa.provedor_emissao,
           razao_social: empresa.razao_social ?? "",
@@ -125,19 +198,6 @@ export default function EditarEmpresaPage() {
 
   const classificacoesDoCst = CLASS_TRIB_IBS_CBS.filter((c) => c.cst === dados.ibs_cbs_cst);
   const simplesNacional = dados.crt === "1" || dados.crt === "2";
-
-  async function testarSefaz() {
-    setTestando(true);
-    setStatusSefaz(null);
-    setErroSefaz(null);
-    try {
-      setStatusSefaz(await testarConexaoSefaz());
-    } catch (e) {
-      setErroSefaz(e instanceof Error ? e.message : "Não foi possível testar a conexão");
-    } finally {
-      setTestando(false);
-    }
-  }
 
   async function enviar(evento: FormEvent) {
     evento.preventDefault();
@@ -403,15 +463,9 @@ export default function EditarEmpresaPage() {
 
         <section id="numeracao" className="secao-config">
           <h2>Ambiente e numeração da NFS-e</h2>
-          <p className="ajuda">Ambiente de testes ou real (vale para NFS-e e NF-e), e a série/número da próxima NFS-e.</p>
+          <p className="ajuda">Ambiente de testes ou real da NFS-e, e a série/número da próxima NFS-e.</p>
           <div className="grade-campos">
-            <div className="form-linha">
-              <label htmlFor="ambiente">Ambiente</label>
-              <select id="ambiente" value={dados.ambiente} onChange={(e) => atualizar("ambiente", e.target.value)}>
-                <option value="homologacao">Homologação (testes)</option>
-                <option value="producao">Produção</option>
-              </select>
-            </div>
+            <CampoAmbiente id="ambiente" valor={dados.ambiente} aoMudar={(v) => atualizar("ambiente", v)} />
             <div className="form-linha">
               <label htmlFor="serie">Série</label>
               <input id="serie" required maxLength={5} value={serie} onChange={(e) => setSerie(e.target.value)} />
@@ -427,10 +481,10 @@ export default function EditarEmpresaPage() {
 
         </section>
 
-        <section id="nfe" className="secao-config">
-          <h2>NF-e (venda de mercadorias)</h2>
+        <section id="emitente" className="secao-config">
+          <h2>Emitente da NF-e e da NFC-e</h2>
           <p className="ajuda">
-            Dados do emitente que a SEFAZ confere em toda nota. A inscrição estadual é obrigatória para emitir.
+            Dados do CNPJ que a SEFAZ confere em toda NF-e e NFC-e. A inscrição estadual é obrigatória para emitir.
           </p>
           <div className="grade-campos">
             <div className="form-linha">
@@ -462,104 +516,73 @@ export default function EditarEmpresaPage() {
             )}
           </div>
 
-          <div className="subsecao-config">
-            <h3>Numeração da NF-e</h3>
-            <p className="ajuda">Sequência própria — não compartilha série nem número com a NFS-e acima.</p>
-            <div className="grade-campos">
-              <div className="form-linha">
-                <label htmlFor="serie_nfe">Série</label>
-                <input
-                  id="serie_nfe" required maxLength={3} value={serieNfe}
-                  onChange={(e) => setSerieNfe(e.target.value)}
-                />
-              </div>
-              <div className="form-linha">
-                <label htmlFor="proximo_numero_nfe">Próximo número</label>
-                <input
-                  id="proximo_numero_nfe" type="number" min={1} required
-                  value={proximoNumeroNfe} onChange={(e) => setProximoNumeroNfe(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
+        </section>
 
-          <div className="subsecao-config">
-            <h3>NFC-e (cupom fiscal eletrônico)</h3>
-            <p className="ajuda">
-              O CSC é gerado no portal da SEFAZ do seu estado e entra no QR Code de toda NFC-e.
-              Fica guardado cifrado e não é exibido de novo.
-            </p>
-            <div className="grade-campos">
-              <div className="form-linha">
-                <label htmlFor="nfce_id_csc">ID do CSC <span className="exemplo-campo">ex.: 000001</span></label>
-                <input
-                  id="nfce_id_csc" inputMode="numeric" maxLength={6} pattern="[0-9]{1,6}"
-                  required={!!dados.nfce_csc.trim()} value={dados.nfce_id_csc}
-                  onChange={(e) => atualizar("nfce_id_csc", e.target.value.replace(/\D/g, ""))}
-                />
-              </div>
-              <div className="form-linha">
-                <label htmlFor="nfce_csc">Código CSC</label>
-                <input
-                  id="nfce_csc" autoComplete="off" spellCheck={false} minLength={16} maxLength={36}
-                  placeholder={cscConfigurado ? "Salvo — digite só para trocar" : "Cole o código gerado na SEFAZ"}
-                  value={dados.nfce_csc} onChange={(e) => atualizar("nfce_csc", e.target.value.trim())}
-                />
-                {cscConfigurado && <span className="ajuda">CSC salvo para o ID {dados.nfce_id_csc}.</span>}
-              </div>
-              <div className="form-linha">
-                <label htmlFor="serie_nfce">Série da NFC-e</label>
-                <input
-                  id="serie_nfce" required maxLength={3} value={serieNfce}
-                  onChange={(e) => setSerieNfce(e.target.value)}
-                />
-              </div>
-              <div className="form-linha">
-                <label htmlFor="proximo_numero_nfce">Próximo número da NFC-e</label>
-                <input
-                  id="proximo_numero_nfce" type="number" min={1} required
-                  value={proximoNumeroNfce} onChange={(e) => setProximoNumeroNfce(e.target.value)}
-                />
-                <span className="ajuda">Sequência própria, separada da NF-e. Continue de onde o sistema anterior parou.</span>
-              </div>
+        <section id="nfe" className="secao-config">
+          <h2>NF-e (venda de mercadorias, modelo 55)</h2>
+          <p className="ajuda">Ambiente e numeração próprios — não compartilha nada com a NFS-e nem com a NFC-e.</p>
+          <div className="grade-campos">
+            <CampoAmbiente id="ambiente_nfe" valor={dados.ambiente_nfe} aoMudar={(v) => atualizar("ambiente_nfe", v)} />
+            <div className="form-linha">
+              <label htmlFor="serie_nfe">Série</label>
+              <input
+                id="serie_nfe" required maxLength={3} value={serieNfe}
+                onChange={(e) => setSerieNfe(e.target.value)}
+              />
+            </div>
+            <div className="form-linha">
+              <label htmlFor="proximo_numero_nfe">Próximo número</label>
+              <input
+                id="proximo_numero_nfe" type="number" min={1} required
+                value={proximoNumeroNfe} onChange={(e) => setProximoNumeroNfe(e.target.value)}
+              />
             </div>
           </div>
+          <TesteConexaoSefaz modelo={55} />
+        </section>
 
-          <div className="subsecao-config">
-            <h3>Conexão com a SEFAZ</h3>
-            <p className="ajuda">
-              Consulta se o serviço de NF-e está no ar, usando o certificado e o ambiente já salvos. Não emite nada.
-              Salve antes se mudou o certificado ou o ambiente.
-            </p>
-            <div className="teste-sefaz">
-              <button type="button" className="secundario" onClick={testarSefaz} disabled={testando}>
-                <PlugZap size={16} aria-hidden="true" />{testando ? "Consultando a SEFAZ…" : "Testar conexão"}
-              </button>
-              {statusSefaz && (
-                <div className={`faixa ${statusSefaz.em_operacao ? "faixa-ok" : "faixa-erro"}`} role="status">
-                  {statusSefaz.em_operacao
-                    ? <CircleCheck size={18} aria-hidden="true" />
-                    : <TriangleAlert size={18} aria-hidden="true" />}
-                  <div>
-                    <strong>
-                      {statusSefaz.em_operacao ? "Conectado. A SEFAZ está recebendo notas." : "A SEFAZ não confirmou a conexão"}
-                    </strong>
-                    <p>
-                      {NOME_AUTORIZADOR[statusSefaz.autorizador] ?? `SEFAZ ${statusSefaz.autorizador}`},{" "}
-                      {statusSefaz.ambiente === "producao" ? "produção" : "homologação"}:{" "}
-                      {statusSefaz.codigo ? `${statusSefaz.codigo} — ` : ""}{statusSefaz.mensagem}
-                    </p>
-                  </div>
-                </div>
-              )}
-              {erroSefaz && (
-                <div className="faixa faixa-erro" role="alert">
-                  <TriangleAlert size={18} aria-hidden="true" />
-                  <div><strong>Não foi possível testar</strong><p>{erroSefaz}</p></div>
-                </div>
-              )}
+        <section id="nfce" className="secao-config">
+          <h2>NFC-e (cupom fiscal eletrônico, modelo 65)</h2>
+          <p className="ajuda">
+            Servidor, ambiente e numeração próprios. O CSC é gerado no portal da SEFAZ do seu estado e entra no
+            QR Code de toda NFC-e; fica guardado cifrado e não é exibido de novo.
+          </p>
+          <div className="grade-campos">
+            <CampoAmbiente id="ambiente_nfce" valor={dados.ambiente_nfce} aoMudar={(v) => atualizar("ambiente_nfce", v)} />
+            <div className="form-linha">
+              <label htmlFor="serie_nfce">Série</label>
+              <input
+                id="serie_nfce" required maxLength={3} value={serieNfce}
+                onChange={(e) => setSerieNfce(e.target.value)}
+              />
+            </div>
+            <div className="form-linha">
+              <label htmlFor="proximo_numero_nfce">Próximo número</label>
+              <input
+                id="proximo_numero_nfce" type="number" min={1} required
+                value={proximoNumeroNfce} onChange={(e) => setProximoNumeroNfce(e.target.value)}
+              />
+              <span className="ajuda">Continue de onde o sistema anterior parou.</span>
+            </div>
+            <div className="form-linha">
+              <label htmlFor="nfce_id_csc">ID do CSC <span className="exemplo-campo">ex.: 000001</span></label>
+              <input
+                id="nfce_id_csc" inputMode="numeric" maxLength={6} pattern="[0-9]{1,6}"
+                required={!!dados.nfce_csc.trim()} value={dados.nfce_id_csc}
+                onChange={(e) => atualizar("nfce_id_csc", e.target.value.replace(/\D/g, ""))}
+              />
+            </div>
+            <div className="form-linha">
+              <label htmlFor="nfce_csc">Código CSC</label>
+              <input
+                id="nfce_csc" autoComplete="off" spellCheck={false} minLength={16} maxLength={36}
+                placeholder={cscConfigurado ? "Salvo — digite só para trocar" : "Cole o código gerado na SEFAZ"}
+                value={dados.nfce_csc} onChange={(e) => atualizar("nfce_csc", e.target.value.trim())}
+              />
+              {cscConfigurado && <span className="ajuda">CSC salvo para o ID {dados.nfce_id_csc}.</span>}
             </div>
           </div>
+          <TesteConexaoSefaz modelo={65} />
         </section>
 
         <section id="provedor" className="secao-config">

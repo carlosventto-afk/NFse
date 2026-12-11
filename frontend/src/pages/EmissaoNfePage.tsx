@@ -8,6 +8,7 @@ import { listarClientes } from "../api/clientes";
 import { criarEmissaoNfe } from "../api/emissoesNfe";
 import type { DadosItemNfe } from "../api/emissoesNfe";
 import { listarProdutos } from "../api/produtos";
+import { obterEmpresaAtiva } from "../api/empresas";
 import type { Cliente, DadosFormNfe, Produto } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 import { useRascunhoNfe } from "../hooks/useRascunhoNfe";
@@ -53,6 +54,8 @@ export default function EmissaoNfePage({ modelo }: Props) {
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [carregando, setCarregando] = useState(true);
+  // Ambiente deste modelo (NF-e e NFC-e têm o seu): selo para ninguém emitir no errado.
+  const [ambienteModelo, setAmbienteModelo] = useState<string | null>(null);
 
   const [clienteId, setClienteId] = useState<string | null>(null);
   const [itens, setItens] = useState<LinhaItem[]>([linhaVazia()]);
@@ -89,6 +92,10 @@ export default function EmissaoNfePage({ modelo }: Props) {
       })
       .catch(() => setErro("Não foi possível carregar clientes e produtos."))
       .finally(() => setCarregando(false));
+    obterEmpresaAtiva()
+      .then((empresa) => setAmbienteModelo((nfce ? empresa.ambiente_nfce : empresa.ambiente_nfe) ?? empresa.ambiente))
+      .catch(() => setAmbienteModelo(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function aplicarDados(dados: DadosFormNfe) {
@@ -279,6 +286,11 @@ export default function EmissaoNfePage({ modelo }: Props) {
     <div className="pagina-emissao">
       <CabecalhoPagina
         titulo={`Emitir ${nomeNota}`}
+        acoes={ambienteModelo && (
+          ambienteModelo === "producao"
+            ? <span className="selo-emissao" title={`${nomeNota} emitida aqui tem valor fiscal`}>Produção</span>
+            : <span className="selo-emissao homologacao" title={`Ambiente de testes da ${nomeNota}`}>Homologação — sem valor fiscal</span>
+        )}
         descricao={nfce
           ? <>Cupom fiscal eletrônico (modelo 65) para venda ao consumidor final, dentro do estado. Acompanhe em <Link to="/notas-nfe">Notas NF-e</Link>.</>
           : <>Nota fiscal de mercadorias (modelo 55). A nota entra na fila normal de emissão; acompanhe em <Link to="/notas-nfe">Notas NF-e</Link>.</>}

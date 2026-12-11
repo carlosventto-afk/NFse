@@ -52,8 +52,8 @@ export function criarEmissaoNfe(dados: DadosEmissaoNfe): Promise<EmissaoNfe> {
   });
 }
 
-export function testarConexaoSefaz(): Promise<StatusSefaz> {
-  return apiFetch<StatusSefaz>("/api/emissoes-nfe/sefaz/status");
+export function testarConexaoSefaz(modelo: 55 | 65 = 55): Promise<StatusSefaz> {
+  return apiFetch<StatusSefaz>(`/api/emissoes-nfe/sefaz/status?modelo=${modelo}`);
 }
 
 export function urlXmlCancelamentoNfe(id: string): string {
