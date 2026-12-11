@@ -17,21 +17,26 @@ interface ItemNav {
   icone: LucideIcon;
   // termos extras para a busca de telas na barra superior
   termos?: string;
+  // outras telas que pertencem a este item (ficam marcadas nele no menu)
+  inclui?: string[];
 }
 
-// Grupos separados por filete, sem rotulo: os nomes dos itens ja dizem a
-// que se referem (NFS-e no primeiro bloco, NF-e no segundo).
+// Grupos separados por filete, sem rotulo: Painel; notas; cadastros;
+// empresa.
 const GRUPOS_NAV: ItemNav[][] = [
   [
     { to: "/painel", label: "Painel", icone: LayoutDashboard, termos: "dashboard resumo inicio" },
-    { to: "/notas", label: "Gestão de notas", icone: FileText, termos: "emissoes notas nfse nfe nfce danfe cupom rascunho lista rejeitadas autorizadas" },
-    { to: "/emissao-avulsa", label: "Emitir nota avulsa", icone: FilePlus2, termos: "nova nfse manual emissao" },
-    { to: "/importar-csv", label: "Importar vendas", icone: Upload, termos: "stone planilha csv xlsx relatorio" },
-    { to: "/clientes", label: "Clientes", icone: Users, termos: "tomador cadastro" },
   ],
   [
-    { to: "/emitir-nfe", label: "Emitir NF-e", icone: PackagePlus, termos: "mercadoria nova" },
-    { to: "/emitir-nfce", label: "Emitir NFC-e", icone: Receipt, termos: "cupom consumidor balcao" },
+    {
+      to: "/notas", label: "Gestão de notas", icone: FileText,
+      termos: "emissoes notas nfse nfe nfce danfe cupom rascunho lista rejeitadas autorizadas",
+      inclui: ["/emissao-avulsa", "/emitir-nfe", "/emitir-nfce"],
+    },
+    { to: "/importar-csv", label: "Importar vendas", icone: Upload, termos: "stone planilha csv xlsx relatorio" },
+  ],
+  [
+    { to: "/clientes", label: "Clientes", icone: Users, termos: "tomador cadastro" },
     { to: "/produtos", label: "Produtos", icone: Tag, termos: "ncm cfop combustivel anp" },
   ],
   [
@@ -40,7 +45,14 @@ const GRUPOS_NAV: ItemNav[][] = [
   ],
 ];
 
-const TODOS_ITENS = GRUPOS_NAV.flat();
+// Fora do menu (os botoes ficam na Gestao de notas), mas achaveis pela busca.
+const SO_NA_BUSCA: ItemNav[] = [
+  { to: "/emissao-avulsa", label: "Emitir nota avulsa", icone: FilePlus2, termos: "nova nfse manual emissao" },
+  { to: "/emitir-nfe", label: "Emitir NF-e", icone: PackagePlus, termos: "mercadoria nova" },
+  { to: "/emitir-nfce", label: "Emitir NFC-e", icone: Receipt, termos: "cupom consumidor balcao" },
+];
+
+const TODOS_ITENS = [...GRUPOS_NAV.flat(), ...SO_NA_BUSCA];
 const CHAVE_RECOLHIDA = "nfse.menuRecolhido";
 
 function normalizar(texto: string): string {
@@ -281,7 +293,10 @@ export default function Layout() {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  className={({ isActive }) => `nav-item${isActive ? " ativo" : ""}`}
+                  className={({ isActive }) => {
+                    const ativo = isActive || (item.inclui ?? []).includes(local.pathname);
+                    return `nav-item${ativo ? " ativo" : ""}`;
+                  }}
                   title={recolhido ? item.label : undefined}
                 >
                   <Icone size={18} strokeWidth={1.75} aria-hidden="true" />

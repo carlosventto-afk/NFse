@@ -537,3 +537,18 @@ test("falha ao carregar a empresa mostra os tres documentos", async ({ page }) =
   await expect(abasDocumento(page).getByRole("tab")).toHaveCount(3);
   await expect(abasDocumento(page).getByRole("tab", { name: "NFS-e" })).toHaveAttribute("aria-selected", "true");
 });
+
+test("menu lateral organizado", async ({ page }) => {
+  await logado(page);
+  await page.goto("/painel");
+  const menu = page.getByRole("navigation", { name: "Menu principal" });
+  await expect(menu.getByRole("link")).toHaveText([
+    "Painel", "Gestão de notas", "Importar vendas", "Clientes", "Produtos", "Configurações", "Cadastrar empresa",
+  ]);
+  // Telas de emissao saem do menu mas continuam na busca e marcam Gestao de notas
+  await page.getByLabel("Ir para tela").fill("nfc-e");
+  await expect(page.getByRole("option", { name: /Emitir NFC-e/ })).toBeVisible();
+  await page.goto("/emitir-nfce");
+  await expect(menu.getByRole("link", { name: "Gestão de notas" })).toHaveClass(/ativo/);
+  await capturar(page, "menu-lateral");
+});
