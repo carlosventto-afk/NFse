@@ -1,3 +1,4 @@
+import json
 import re
 import uuid
 from datetime import date, datetime
@@ -546,6 +547,41 @@ class EmissaoNfeIn(BaseModel):
         if v not in FORMAS_PAGAMENTO_NFE:
             raise ValueError("forma_pagamento fora da tabela de meios de pagamento")
         return v
+
+
+LIMITE_DADOS_RASCUNHO = 65536
+
+
+class RascunhoNfeIn(BaseModel):
+    modelo: int
+    dados: dict
+    resumo: str = Field(min_length=1, max_length=120)
+
+    @field_validator("modelo")
+    @classmethod
+    def modelo_valido(cls, v: int) -> int:
+        if v not in (55, 65):
+            raise ValueError("modelo deve ser 55 (NF-e) ou 65 (NFC-e)")
+        return v
+
+    @field_validator("dados")
+    @classmethod
+    def dados_no_limite(cls, v: dict) -> dict:
+        if len(json.dumps(v, ensure_ascii=False).encode("utf-8")) > LIMITE_DADOS_RASCUNHO:
+            raise ValueError("rascunho grande demais (limite de 64 KB)")
+        return v
+
+
+class RascunhoNfeResumoOut(BaseModel):
+    id: uuid.UUID
+    modelo: int
+    resumo: str
+    atualizado_em: datetime
+    atualizado_por_email: str
+
+
+class RascunhoNfeOut(RascunhoNfeResumoOut):
+    dados: dict
 
 
 class StatusSefazOut(BaseModel):

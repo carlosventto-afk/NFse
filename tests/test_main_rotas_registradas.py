@@ -54,6 +54,8 @@ def test_todas_as_rotas_esperadas_estao_registradas():
         "/api/produtos",
         "/api/produtos/{produto_id}",
         "/api/emissoes-nfe",
+        "/api/rascunhos-nfe",
+        "/api/rascunhos-nfe/{rascunho_id}",
         "/api/emissoes-nfe/{emissao_id}/xml",
         "/api/emissoes-nfe/{emissao_id}/pdf",
         "/api/emissoes-nfe/{emissao_id}/cancelar",

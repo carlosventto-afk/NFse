@@ -6,7 +6,7 @@ from decimal import Decimal
 from sqlalchemy import (
     Date, DateTime, ForeignKey, Index, LargeBinary, Numeric, String, Text, UniqueConstraint, text,
 )
-from sqlalchemy.dialects.postgresql import UUID as PGUUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -520,3 +520,25 @@ class ItemEmissaoNfe(Base):
     # IE) -- sem ela o calculo do DIFAL
     # levanta AliquotaInterestadualInvalida (app/adapters/icms.py).
     aliquota_interna_destino: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+
+
+class RascunhoNfe(Base):
+    """Preenchimento salvo da tela Emitir NF-e/NFC-e, para continuar depois.
+
+    `dados` e o estado do formulario, opaco ao backend (quem valida e a
+    emissao). Nunca reserva numero de nota. Visivel a todos os usuarios da
+    empresa; o ultimo que salva vence.
+    """
+
+    __tablename__ = "rascunhos_nfe"
+    __table_args__ = (Index("ix_rascunhos_nfe_empresa_modelo", "empresa_id", "modelo"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    empresa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("empresas.id"), nullable=False)
+    modelo: Mapped[int] = mapped_column(nullable=False)
+    dados: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    resumo: Mapped[str] = mapped_column(String(120), nullable=False)
+    criado_por_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
+    atualizado_por_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
