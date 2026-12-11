@@ -166,3 +166,29 @@ async def test_status_com_modelo_invalido_da_422(db_session):
     await db_session.commit()
     resposta = await _requisitar(db_session, "GET", "/api/emissoes-nfe/sefaz/status?modelo=1", token)
     assert resposta.status_code == 422
+
+
+@patch("app.worker.SefazClient")
+async def test_nfce_ja_montada_mantem_o_ambiente_gravado_apos_trocar_o_da_nfce(mock_client_cls, db_session):
+    from app import worker
+    from tests.test_worker_nfe import _consulta
+
+    mock_client_cls.return_value.consultar_protocolo = AsyncMock(return_value=_consulta(False, "217"))
+    mock_client_cls.return_value.autorizar = AsyncMock(return_value=_resposta_autorizada("316260000000002"))
+    emissao = await _virar_nfce(db_session, await _criar_emissao_nfe_pendente(db_session))
+    empresa = await db_session.get(Empresa, emissao.empresa_id)
+    empresa.ambiente_nfce = "homologacao"
+    await db_session.commit()
+    chave, xml = await worker._montar_e_assinar_nfe(
+        db_session, emissao, empresa, AmbienteEnum.homologacao, get_settings(),
+    )
+    emissao.chave_acesso, emissao.xml_nfe, emissao.ambiente = chave, xml, AmbienteEnum.homologacao
+    empresa.ambiente_nfce = "producao"
+    await db_session.commit()
+
+    assert await processar_uma_pendente_nfe(db_session, get_settings()) is True
+
+    assert mock_client_cls.return_value.consultar_protocolo.call_args.args[2].value == "homologacao"
+    xml_enviado, _uf, amb_envio = mock_client_cls.return_value.autorizar.call_args.args
+    assert amb_envio.value == "homologacao"
+    assert _tp_amb(mock_client_cls) == "2"

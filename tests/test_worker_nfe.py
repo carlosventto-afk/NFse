@@ -464,7 +464,8 @@ async def test_retentativa_usa_ambiente_gravado_e_nao_o_atual_da_empresa(mock_cl
     empresa = await db_session.get(Empresa, emissao.empresa_id)
     chave, xml = await worker._montar_e_assinar_nfe(db_session, emissao, empresa, AmbienteEnum.homologacao, get_settings())
     emissao.chave_acesso, emissao.xml_nfe, emissao.ambiente = chave, xml, AmbienteEnum.homologacao
-    empresa.ambiente = AmbienteEnum.producao
+    # O ambiente da NF-e (e, por garantia, os outros) virou producao.
+    empresa.ambiente = empresa.ambiente_nfe = empresa.ambiente_nfce = AmbienteEnum.producao
     await db_session.commit()
 
     assert await processar_uma_pendente_nfe(db_session, get_settings()) is True
