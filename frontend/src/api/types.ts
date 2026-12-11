@@ -217,6 +217,8 @@ export interface EmpresaAtiva {
   ambiente_nfe: string;
   ambiente_nfce: string;
   emite_nfse: boolean;
+  emite_nfe: boolean;
+  emite_nfce: boolean;
 }
 
 export interface EmpresaResumo {

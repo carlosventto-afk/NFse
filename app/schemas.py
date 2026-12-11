@@ -226,6 +226,9 @@ class EmpresaAtivaOut(BaseModel):
     ambiente_nfe: str
     ambiente_nfce: str
     emite_nfse: bool = True
+    # Documentos que a empresa de fato usa: o selo so compara esses.
+    emite_nfe: bool = False
+    emite_nfce: bool = False
 
     model_config = {"from_attributes": True}
 

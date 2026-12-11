@@ -198,6 +198,16 @@ class Empresa(Base):
         return bool((self.codigo_tributacao or "").strip())
 
     @property
+    def emite_nfe(self) -> bool:
+        """Usa NF-e: sem inscricao estadual a SEFAZ nao aceita nenhuma."""
+        return bool((self.inscricao_estadual or "").strip())
+
+    @property
+    def emite_nfce(self) -> bool:
+        """Usa NFC-e: sem CSC nao da para montar o QR Code."""
+        return self.nfce_csc_configurado
+
+    @property
     def nfce_csc_configurado(self) -> bool:
         return bool(self.nfce_id_csc and self.nfce_csc_cifrado)
     # Provedor usado para TODAS as operacoes fiscais desta empresa (emissao,

@@ -22,7 +22,9 @@ async function mockarApi(page: Page) {
     if (caminho === "/api/planos") return json(route, [{ id: "p1", nome: "Basico", limite_empresas: 1 }, { id: "p2", nome: "Profissional", limite_empresas: 5 }]);
     if (caminho === "/api/empresas/ativa") {
       const { cnpj, razao_social, ambiente, ambiente_nfe, ambiente_nfce, emite_nfse } = fx.EMPRESA_DETALHE;
-      return json(route, { cnpj, razao_social, ambiente, ambiente_nfe, ambiente_nfce, emite_nfse });
+      return json(route, {
+        cnpj, razao_social, ambiente, ambiente_nfe, ambiente_nfce, emite_nfse, emite_nfe: true, emite_nfce: true,
+      });
     }
     if (caminho === "/api/empresas/numeracao") return json(route, fx.NUMERACAO);
     if (caminho === "/api/empresas/numeracao-nfe") return json(route, fx.NUMERACAO_NFE);
@@ -396,6 +398,17 @@ test("selo do topo mostra um so ambiente quando todos iguais", async ({ page }) 
   await page.route("**/api/empresas/ativa", (route) => json(route, {
     cnpj: "12345678000199", razao_social: "Lavanderia Exemplo Ltda",
     ambiente: "producao", ambiente_nfe: "producao", ambiente_nfce: "producao", emite_nfse: true,
+  }));
+  await page.goto("/painel");
+  await expect(page.locator(".barra .selo-ambiente")).toHaveText("Produção");
+});
+
+test("selo do topo ignora NF-e e NFC-e de quem so emite NFS-e", async ({ page }) => {
+  await logado(page);
+  await page.route("**/api/empresas/ativa", (route) => json(route, {
+    cnpj: "12345678000199", razao_social: "Lavanderia Exemplo Ltda",
+    ambiente: "producao", ambiente_nfe: "homologacao", ambiente_nfce: "homologacao",
+    emite_nfse: true, emite_nfe: false, emite_nfce: false,
   }));
   await page.goto("/painel");
   await expect(page.locator(".barra .selo-ambiente")).toHaveText("Produção");

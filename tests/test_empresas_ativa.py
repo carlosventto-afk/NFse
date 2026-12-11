@@ -49,6 +49,9 @@ async def test_operador_ve_cnpj_razao_social_e_ambiente_da_empresa_ativa(db_sess
         "ambiente_nfe": "producao",
         "ambiente_nfce": "producao",
         "emite_nfse": True,
+        # Sem inscricao estadual nem CSC: nao usa NF-e nem NFC-e ainda.
+        "emite_nfe": False,
+        "emite_nfce": False,
     }
 
 
@@ -63,7 +66,8 @@ async def test_nao_expoe_nada_alem_do_necessario_pra_barra(db_session):
 
     # Ambientes por documento e se emite NFS-e: so o que o selo do topo usa.
     assert set(resposta.json()) == {
-        "cnpj", "razao_social", "ambiente", "ambiente_nfe", "ambiente_nfce", "emite_nfse",
+        "cnpj", "razao_social", "ambiente", "ambiente_nfe", "ambiente_nfce",
+        "emite_nfse", "emite_nfe", "emite_nfce",
     }
 
 
@@ -75,3 +79,16 @@ async def test_sem_empresa_selecionada_pede_pra_escolher(db_session):
     resposta = await _get(db_session, token)
 
     assert resposta.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_empresa_com_inscricao_estadual_e_csc_usa_nfe_e_nfce(db_session):
+    empresa, usuario = await criar_empresa_titular(
+        db_session, papel_vinculo=PapelUsuario.operador, inscricao_estadual="030755549",
+        nfce_id_csc="000001", nfce_csc_cifrado="x",
+    )
+    token = criar_token(usuario, empresa_id=empresa.id, papel=PapelUsuario.operador)
+
+    corpo = (await _get(db_session, token)).json()
+
+    assert (corpo["emite_nfe"], corpo["emite_nfce"]) == (True, True)
