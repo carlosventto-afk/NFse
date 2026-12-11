@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** design aguardando aprovação do usuário — não executar antes.
+**Status:** aprovado pelo usuário em 11/12
 
 **Goal:** ambiente próprio para NF-e e NFC-e e seções separadas em Configurações (NFS-e, NF-e, NFC-e e emitente comum).
 
