@@ -34,6 +34,13 @@ async function mockarApi(page: Page) {
       return json(route, status ? fx.EMISSOES.filter((e) => e.status === status) : fx.EMISSOES);
     }
     if (caminho === "/api/emissoes-nfe") return json(route, fx.EMISSOES_NFE);
+    if (caminho === "/api/rascunhos-nfe" && metodo === "GET") {
+      const modelo = url.searchParams.get("modelo");
+      const lista = fx.RASCUNHOS_NFE.filter((r) => !modelo || String(r.modelo) === modelo);
+      return json(route, lista.map(({ dados: _dados, ...resumo }) => resumo));
+    }
+    const rascunho = fx.RASCUNHOS_NFE.find((r) => caminho === `/api/rascunhos-nfe/${r.id}`);
+    if (rascunho && metodo === "GET") return json(route, rascunho);
     if (caminho === "/api/clientes") return json(route, fx.CLIENTES);
     if (caminho === "/api/modelos-descricao") return json(route, fx.MODELOS);
     if (caminho === "/api/produtos") return json(route, fx.PRODUTOS);
@@ -185,3 +192,101 @@ for (const [rota, botao, campo] of [
     await expect(page.locator(campo)).toHaveValue(/abc$/);
   });
 }
+
+
+// --- Rascunhos das telas Emitir NF-e/NFC-e ----------------------------------
+
+const CHAVE_LOCAL_R1 = `nfe.rascunho.${fx.EMPRESA_ID}.operador@exemplo.com.br.65.r1`;
+
+async function preencherNfce(page: Page) {
+  await page.goto("/emitir-nfce");
+  await page.locator('[id^="produto-"]').first().fill("Sabao");
+  await page.getByRole("option", { name: /sabao liquido/i }).click();
+  await page.locator('[id^="qtd-"]').first().fill("3");
+  await page.waitForTimeout(2500);
+}
+
+test("rascunho local volta depois de recarregar", async ({ page }) => {
+  await logado(page);
+  await preencherNfce(page);
+  await page.reload();
+  await expect(page.getByText(/você tem uma nota não emitida/i)).toBeVisible();
+  await capturar(page, "emitir-nfce-rascunho");
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(page.locator('[id^="qtd-"]').first()).toHaveValue("3");
+});
+
+test("descartar limpa o rascunho local", async ({ page }) => {
+  await logado(page);
+  await preencherNfce(page);
+  await page.reload();
+  await page.getByRole("button", { name: "Descartar" }).click();
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText(/você tem uma nota não emitida/i)).toHaveCount(0);
+});
+
+test("salvar rascunho chama o servidor e mostra a hora", async ({ page }) => {
+  await logado(page);
+  let corpo: { modelo?: number; resumo?: string } = {};
+  await page.route("**/api/rascunhos-nfe", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    corpo = route.request().postDataJSON();
+    return json(route, {
+      id: "r9", modelo: 65, resumo: corpo.resumo, atualizado_em: new Date().toISOString(),
+      atualizado_por_email: "operador@exemplo.com.br", dados: {},
+    }, 201);
+  });
+  await preencherNfce(page);
+  await page.getByRole("button", { name: /salvar rascunho/i }).click();
+  await expect(page.getByText(/rascunho salvo às/i)).toBeVisible();
+  expect(corpo.modelo).toBe(65);
+  expect(corpo.resumo).toMatch(/^NFC-e · 1 item · R\$/);
+});
+
+test("aba Rascunhos lista e continua", async ({ page }) => {
+  await logado(page);
+  await page.goto("/notas-nfe");
+  await page.getByRole("tab", { name: /rascunhos/i }).click();
+  await expect(page.getByText("NFC-e · 1 item · R$ 44,50")).toBeVisible();
+  await capturar(page, "notas-nfe-rascunhos");
+  await page.getByRole("row", { name: /NFC-e · 1 item/ }).getByRole("link", { name: "Continuar" }).click();
+  await expect(page).toHaveURL(/\/emitir-nfce\?rascunho=r1$/);
+  await expect(page.locator('[id^="qtd-"]').first()).toHaveValue("5");
+});
+
+test("alteracao local mais nova vence a do servidor", async ({ page }) => {
+  await logado(page);
+  const dados = { ...fx.RASCUNHOS_NFE[0].dados, itens: [{ ...fx.RASCUNHOS_NFE[0].dados.itens[0], quantidade: "7" }] };
+  await page.addInitScript(([chave, valor]) => localStorage.setItem(chave, valor), [
+    CHAVE_LOCAL_R1, JSON.stringify({ salvo_em: "2026-12-11T10:00:00Z", dados }),
+  ] as const);
+  await page.goto("/emitir-nfce?rascunho=r1");
+  await expect(page.locator('[id^="qtd-"]').first()).toHaveValue("7");
+  await expect(page.getByText(/ainda não enviadas/i)).toBeVisible();
+});
+
+test("rascunho que sumiu oferece salvar como novo", async ({ page }) => {
+  await logado(page);
+  await page.goto("/emitir-nfe?rascunho=r404");
+  await expect(page.getByText(/foi emitido ou excluído por outra pessoa/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Descartar" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /salvar como novo/i })).toBeVisible();
+});
+
+test("emitir com rascunho envia rascunho_id e 409 avisa", async ({ page }) => {
+  await logado(page);
+  let enviado: { rascunho_id?: string } = {};
+  await page.route("**/api/emissoes-nfe", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    enviado = route.request().postDataJSON();
+    return json(route, {
+      detail: "Esta nota já foi emitida a partir deste rascunho, ou ele foi excluído — confira em Notas NF-e antes de emitir de novo",
+    }, 409);
+  });
+  await page.goto("/emitir-nfce?rascunho=r1");
+  await expect(page.locator('[id^="qtd-"]').first()).toHaveValue("5");
+  await page.getByRole("button", { name: /emitir nfc-e/i }).click();
+  await expect(page.getByRole("alert")).toContainText("Notas NF-e");
+  expect(enviado.rascunho_id).toBe("r1");
+});

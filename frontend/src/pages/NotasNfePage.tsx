@@ -3,13 +3,19 @@ import { Link } from "react-router-dom";
 import { PackagePlus, RefreshCw } from "lucide-react";
 import { cancelarEmissaoNfe, listarEmissoesNfe, urlPdfNfe, urlXmlCancelamentoNfe, urlXmlNfe } from "../api/emissoesNfe";
 import { listarClientes } from "../api/clientes";
+import { excluirRascunhoNfe, listarRascunhosNfe } from "../api/rascunhosNfe";
+import { useAuth } from "../context/AuthContext";
+import { apagarLocal, chaveRascunho } from "../lib/rascunhoLocal";
 import { obterToken } from "../api/client";
-import type { Cliente, EmissaoNfe } from "../api/types";
+import type { Cliente, EmissaoNfe, RascunhoNfeResumo } from "../api/types";
 import CabecalhoPagina from "../components/CabecalhoPagina";
 import MenuAcoes from "../components/MenuAcoes";
 import Modal from "../components/Modal";
 import { CLASSES_PILULA, ROTULOS_STATUS } from "../lib/status";
 import { formatarMoeda, plural } from "../lib/formato";
+
+// Aba fora do filtro por situacao: rascunhos ainda nao sao notas.
+const ABA_RASCUNHOS = "rascunhos";
 
 const ABAS: Array<{ chave: string; rotulo: string; status: string[] | null }> = [
   { chave: "", rotulo: "Todas", status: null },
@@ -65,13 +71,21 @@ export default function NotasNfePage() {
   const [cancelandoId, setCancelandoId] = useState<string | null>(null);
   const notaCancelando = emissoes.find((e) => e.id === cancelandoId) ?? null;
   const [justificativa, setJustificativa] = useState("");
+  const { payload } = useAuth();
+  const [rascunhos, setRascunhos] = useState<RascunhoNfeResumo[]>([]);
+  const [excluindoRascunho, setExcluindoRascunho] = useState<RascunhoNfeResumo | null>(null);
 
   async function carregar() {
     setCarregando(true);
     setErro(null);
     try {
-      const [notas, listaClientes] = await Promise.all([listarEmissoesNfe(), listarClientes()]);
+      const [notas, listaClientes, listaRascunhos] = await Promise.all([
+        listarEmissoesNfe(), listarClientes(),
+        // Falha nos rascunhos nao pode esconder as notas.
+        listarRascunhosNfe().catch(() => [] as RascunhoNfeResumo[]),
+      ]);
       setEmissoes(notas);
+      setRascunhos(listaRascunhos);
       setClientes(new Map(listaClientes.map((c) => [c.id, c])));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar as notas");
@@ -100,6 +114,20 @@ export default function NotasNfePage() {
       await carregar();
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível cancelar a nota");
+    }
+  }
+
+  async function confirmarExclusaoRascunho(alvo: RascunhoNfeResumo) {
+    setErro(null);
+    try {
+      await excluirRascunhoNfe(alvo.id);
+      if (payload?.empresa_id && payload.sub) {
+        apagarLocal(chaveRascunho(payload.empresa_id, payload.sub, alvo.modelo, alvo.id));
+      }
+      setExcluindoRascunho(null);
+      setRascunhos((atual) => atual.filter((r) => r.id !== alvo.id));
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível excluir o rascunho");
     }
   }
 
@@ -134,14 +162,58 @@ export default function NotasNfePage() {
       <div className="painel-tabela">
         <div className="abas" role="tablist" aria-label="Filtrar por situação">
           {ABAS.map((a) => (
-            <button key={a.chave} role="tab" className="aba" aria-selected={a.chave === abaAtiva.chave} onClick={() => setAba(a.chave)}>
+            <button key={a.chave} role="tab" className="aba" aria-selected={aba !== ABA_RASCUNHOS && a.chave === abaAtiva.chave} onClick={() => setAba(a.chave)}>
               {a.rotulo}
               <span className={`aba-contagem${a.chave === "rejeitada" && contagem[a.chave] > 0 ? " alerta" : ""}`}>{contagem[a.chave]}</span>
             </button>
           ))}
+          <button
+            role="tab" className="aba" aria-selected={aba === ABA_RASCUNHOS} onClick={() => setAba(ABA_RASCUNHOS)}
+          >
+            Rascunhos<span className="aba-contagem">{rascunhos.length}</span>
+          </button>
         </div>
 
-        {carregando && emissoes.length === 0 ? (
+        {aba === ABA_RASCUNHOS ? (
+          rascunhos.length === 0 ? (
+            <div className="grade-vazia">
+              <strong>Nenhum rascunho salvo.</strong>
+              <span>Use “Salvar rascunho” na tela de emissão para continuar uma nota depois.</span>
+            </div>
+          ) : (
+            <div className="rolagem-tabela">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tipo</th><th>Resumo</th><th>Salvo por</th><th>Quando</th>
+                    <th className="col-acoes"><span className="sr-only">Ações</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rascunhos.map((r) => (
+                    <tr key={r.id}>
+                      <td><span className="etiqueta-neutra">{r.modelo === 65 ? "NFC-e" : "NF-e"}</span></td>
+                      <td>{r.resumo}</td>
+                      <td className="col-secundaria">{r.atualizado_por_email}</td>
+                      <td className="num col-secundaria">{dataHora(r.atualizado_em)}</td>
+                      <td className="col-acoes">
+                        <div className="celula-acoes">
+                          <Link
+                            className="acao-texto botao-link"
+                            to={`${r.modelo === 65 ? "/emitir-nfce" : "/emitir-nfe"}?rascunho=${r.id}`}
+                          >
+                            Continuar
+                          </Link>
+                          <button className="secundario" onClick={() => setExcluindoRascunho(r)}>Excluir</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : carregando && emissoes.length === 0 ? (
           <div className="grade-vazia">Carregando notas…</div>
         ) : visiveis.length === 0 ? (
           <div className="grade-vazia">
@@ -241,11 +313,23 @@ export default function NotasNfePage() {
             </table>
           </div>
         )}
-        <div className="rodape-grade">
+        {aba !== ABA_RASCUNHOS && <div className="rodape-grade">
           <span><strong>{plural(visiveis.length, "nota", "notas")}</strong></span>
           <span>Total <strong>{formatarMoeda(valorVisivel)}</strong></span>
-        </div>
+        </div>}
       </div>
+
+      {excluindoRascunho && (
+        <Modal titulo="Excluir rascunho" aoFechar={() => setExcluindoRascunho(null)}>
+          <p style={{ marginTop: 0 }}>
+            Excluir o rascunho “{excluindoRascunho.resumo}”? Ele some para todos os usuários da empresa.
+          </p>
+          <div className="botoes">
+            <button onClick={() => confirmarExclusaoRascunho(excluindoRascunho)}>Excluir rascunho</button>
+            <button className="secundario" onClick={() => setExcluindoRascunho(null)}>Voltar</button>
+          </div>
+        </Modal>
+      )}
 
       {cancelandoId && (
         <Modal titulo="Cancelar NF-e" aoFechar={() => { setCancelandoId(null); setJustificativa(""); }}>

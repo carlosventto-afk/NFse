@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Plus, TriangleAlert } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, FileClock, Plus, TriangleAlert } from "lucide-react";
 import CabecalhoPagina from "../components/CabecalhoPagina";
 import { formatarMoeda } from "../lib/formato";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { ApiError } from "../api/client";
 import { listarClientes } from "../api/clientes";
 import { criarEmissaoNfe } from "../api/emissoesNfe";
 import type { DadosItemNfe } from "../api/emissoesNfe";
 import { listarProdutos } from "../api/produtos";
-import type { Cliente, Produto } from "../api/types";
+import type { Cliente, DadosFormNfe, Produto } from "../api/types";
+import { useAuth } from "../context/AuthContext";
+import { useRascunhoNfe } from "../hooks/useRascunhoNfe";
+import { chaveRascunho, formularioVazio, lerLocal, type CopiaLocal } from "../lib/rascunhoLocal";
 import ComboBox from "../components/ComboBox";
 import { FRETE, PAGAMENTO, PRESENCA, PRESENCA_NFCE } from "../lib/nfe";
 
@@ -19,6 +23,16 @@ function linhaVazia(): LinhaItem {
     produto_id: "", quantidade: "1",
     valor_unitario_override: null, cfop_override: null, aliquota_interna_destino: null,
   };
+}
+
+function hora(data: Date): string {
+  return data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+function quandoFoiSalvo(iso: string): string {
+  const data = new Date(iso);
+  const hoje = new Date().toDateString() === data.toDateString();
+  return hoje ? `de hoje às ${hora(data)}` : `de ${data.toLocaleDateString("pt-BR")} às ${hora(data)}`;
 }
 
 function formatarDocumento(doc: string | null): string | undefined {
@@ -52,6 +66,21 @@ export default function EmissaoNfePage({ modelo }: Props) {
   const [erro, setErro] = useState<string | null>(null);
   const [sucesso, setSucesso] = useState<string | null>(null);
 
+  // Rascunho: copia local automatica + "Salvar rascunho" no servidor.
+  const { payload } = useAuth();
+  const [parametros, setParametros] = useSearchParams();
+  const rascunhoInicial = parametros.get("rascunho");
+  const rascunho = useRascunhoNfe(modelo, rascunhoInicial);
+  // So registra alteracoes depois de decidir o que abrir (copia local,
+  // rascunho do servidor ou nota em branco) -- senao o formulario vazio
+  // sobrescreveria a copia antes de a pessoa escolher "Continuar".
+  const [pronto, setPronto] = useState(false);
+  const ignorarProximoRegistro = useRef(true);
+  const [copiaNova, setCopiaNova] = useState<CopiaLocal | null>(null);
+  const [avisoLocalMaisNovo, setAvisoLocalMaisNovo] = useState(false);
+  const [erroRascunho, setErroRascunho] = useState<string | null>(null);
+  const [salvandoRascunho, setSalvandoRascunho] = useState(false);
+
   useEffect(() => {
     Promise.all([listarClientes(), listarProdutos()])
       .then(([clientesCarregados, produtosCarregados]) => {
@@ -60,6 +89,38 @@ export default function EmissaoNfePage({ modelo }: Props) {
       })
       .catch(() => setErro("Não foi possível carregar clientes e produtos."))
       .finally(() => setCarregando(false));
+  }, []);
+
+  function aplicarDados(dados: DadosFormNfe) {
+    setClienteId(dados.cliente_id);
+    setItens(dados.itens.length > 0
+      ? dados.itens.map((item) => ({ ...item, chave: crypto.randomUUID() }))
+      : [linhaVazia()]);
+    setNaturezaOperacao(dados.natureza_operacao);
+    setPresenca(dados.indicador_presenca);
+    setFrete(dados.modalidade_frete);
+    setPagamento(dados.forma_pagamento);
+    setInformacoes(dados.informacoes_complementares ?? "");
+  }
+
+  useEffect(() => {
+    if (rascunhoInicial) {
+      rascunho.carregar()
+        .then((carga) => {
+          if (carga) aplicarDados(carga.dados);
+          setAvisoLocalMaisNovo(carga?.origem === "local_mais_novo");
+        })
+        .catch(() => setErroRascunho("Não foi possível abrir o rascunho."))
+        .finally(() => setPronto(true));
+      return;
+    }
+    const copia = payload?.empresa_id && payload.sub
+      ? lerLocal(chaveRascunho(payload.empresa_id, payload.sub, modelo, "novo"))
+      : null;
+    if (copia && !formularioVazio(copia.dados)) setCopiaNova(copia);
+    else setPronto(true);
+    // So na abertura da tela.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const clienteSelecionado = clientes.find((c) => c.id === clienteId) ?? null;
@@ -106,6 +167,80 @@ export default function EmissaoNfePage({ modelo }: Props) {
     [itens, produtos],
   );
 
+  function dadosDoFormulario(): DadosFormNfe {
+    return {
+      cliente_id: clienteId,
+      itens: itens.map(({ chave: _chave, ...resto }) => resto),
+      natureza_operacao: naturezaOperacao,
+      indicador_presenca: presenca,
+      modalidade_frete: nfce ? 9 : frete,
+      forma_pagamento: pagamento,
+      informacoes_complementares: informacoes,
+    };
+  }
+
+  const quantidadeItens = itens.filter((item) => item.produto_id).length;
+  const resumoRascunho = `${nomeNota} · ${quantidadeItens} ${quantidadeItens === 1 ? "item" : "itens"} · ${formatarMoeda(total)}`;
+
+  useEffect(() => {
+    if (!pronto) return;
+    if (ignorarProximoRegistro.current) {
+      ignorarProximoRegistro.current = false;
+      return;
+    }
+    rascunho.registrar(dadosDoFormulario(), resumoRascunho);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pronto, clienteId, itens, naturezaOperacao, presenca, frete, pagamento, informacoes]);
+
+  // A URL acompanha o rascunho salvo: recarregar a pagina reabre o mesmo.
+  useEffect(() => {
+    if (rascunho.rascunhoId && rascunho.rascunhoId !== parametros.get("rascunho")) {
+      setParametros({ rascunho: rascunho.rascunhoId }, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rascunho.rascunhoId]);
+
+  function limparFormulario() {
+    setClienteId(null);
+    setItens([linhaVazia()]);
+    setInformacoes("");
+  }
+
+  function continuarCopia() {
+    if (copiaNova) aplicarDados(copiaNova.dados);
+    setCopiaNova(null);
+    setPronto(true);
+  }
+
+  function descartarCopia() {
+    rascunho.descartarLocal();
+    setCopiaNova(null);
+    setPronto(true);
+  }
+
+  function descartarSumido() {
+    rascunho.descartarLocal();
+    ignorarProximoRegistro.current = true;
+    limparFormulario();
+    setAvisoLocalMaisNovo(false);
+    setParametros({}, { replace: true });
+  }
+
+  async function salvarRascunho(comoNovo = false) {
+    setErroRascunho(null);
+    setSalvandoRascunho(true);
+    rascunho.registrar(dadosDoFormulario(), resumoRascunho);
+    try {
+      if (comoNovo) await rascunho.salvarComoNovo();
+      else await rascunho.salvarNoServidor();
+      setAvisoLocalMaisNovo(false);
+    } catch {
+      setErroRascunho("Não foi possível salvar no servidor. O preenchimento continua salvo neste computador.");
+    } finally {
+      setSalvandoRascunho(false);
+    }
+  }
+
   async function enviar() {
     if (!clienteId && !nfce) {
       setErro("Selecione o destinatário da nota.");
@@ -118,23 +253,23 @@ export default function EmissaoNfePage({ modelo }: Props) {
     setErro(null);
     setSucesso(null);
     setEnviando(true);
+    // Nenhuma gravacao atrasada pode recriar o rascunho depois da emissao.
+    rascunho.encerrar();
     try {
       const emissao = await criarEmissaoNfe({
-        modelo,
-        cliente_id: clienteId,
-        itens: itens.map(({ chave: _chave, ...resto }) => resto),
-        natureza_operacao: naturezaOperacao,
-        indicador_presenca: presenca,
-        modalidade_frete: nfce ? 9 : frete,
-        forma_pagamento: pagamento,
-        informacoes_complementares: informacoes,
+        modelo, ...dadosDoFormulario(), rascunho_id: rascunho.rascunhoId,
       });
       setSucesso(`${nomeNota} ${emissao.serie}/${emissao.numero} criada e enviada para emissão.`);
-      setClienteId(null);
-      setItens([linhaVazia()]);
-      setInformacoes("");
+      rascunho.descartarLocal();
+      ignorarProximoRegistro.current = true;
+      limparFormulario();
+      setAvisoLocalMaisNovo(false);
+      if (rascunhoInicial) setParametros({}, { replace: true });
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível criar a emissão");
+      // 409: o rascunho ja virou nota (ou foi excluido). A tela se desliga
+      // dele; emitir de novo passa a ser decisao explicita de quem esta aqui.
+      if (e instanceof ApiError && e.status === 409) rascunho.desvincular();
     } finally {
       setEnviando(false);
     }
@@ -148,6 +283,44 @@ export default function EmissaoNfePage({ modelo }: Props) {
           ? <>Cupom fiscal eletrônico (modelo 65) para venda ao consumidor final, dentro do estado. Acompanhe em <Link to="/notas-nfe">Notas NF-e</Link>.</>
           : <>Nota fiscal de mercadorias (modelo 55). A nota entra na fila normal de emissão; acompanhe em <Link to="/notas-nfe">Notas NF-e</Link>.</>}
       />
+
+      {copiaNova && (
+        <div className="faixa faixa-atencao" role="status">
+          <FileClock size={20} aria-hidden="true" />
+          <div>
+            <strong>Você tem uma nota não emitida, {quandoFoiSalvo(copiaNova.salvo_em)}</strong>
+            <p>O preenchimento foi salvo neste computador.</p>
+          </div>
+          <div className="faixa-acao botoes-faixa">
+            <button type="button" onClick={continuarCopia}>Continuar</button>
+            <button type="button" className="secundario" onClick={descartarCopia}>Descartar</button>
+          </div>
+        </div>
+      )}
+
+      {rascunho.estado === "sumiu" && (
+        <div className="faixa faixa-erro" role="status">
+          <TriangleAlert size={20} aria-hidden="true" />
+          <div>
+            <strong>Este rascunho foi emitido ou excluído por outra pessoa</strong>
+            <p>Confira em <Link to="/notas-nfe">Notas NF-e</Link> antes de emitir de novo.</p>
+          </div>
+          <div className="faixa-acao botoes-faixa">
+            <button type="button" className="secundario" onClick={descartarSumido}>Descartar</button>
+            <button type="button" onClick={() => salvarRascunho(true)}>Salvar como novo rascunho</button>
+          </div>
+        </div>
+      )}
+
+      {avisoLocalMaisNovo && rascunho.estado !== "sumiu" && (
+        <div className="faixa faixa-atencao" role="status">
+          <FileClock size={20} aria-hidden="true" />
+          <div>
+            <strong>Rascunho aberto com alterações deste computador ainda não enviadas</strong>
+            <p>Elas vão para o servidor na próxima sincronização ou ao clicar em Salvar rascunho.</p>
+          </div>
+        </div>
+      )}
 
       {sucesso && (
         <div className="faixa faixa-ok" role="status">
@@ -333,6 +506,20 @@ export default function EmissaoNfePage({ modelo }: Props) {
         <button type="button" disabled={enviando || produtos.length === 0} onClick={enviar}>
           {enviando ? "Emitindo…" : `Emitir ${nomeNota}`}
         </button>
+        <button
+          type="button" className="secundario"
+          disabled={salvandoRascunho || !pronto || rascunho.estado === "sumiu"}
+          onClick={() => salvarRascunho()}
+        >
+          {salvandoRascunho ? "Salvando…" : "Salvar rascunho"}
+        </button>
+        {rascunho.estado === "salvo" && rascunho.salvoEm && (
+          <span className="ajuda">Rascunho salvo às {hora(rascunho.salvoEm)}</span>
+        )}
+        {rascunho.estado === "pendente" && (
+          <span className="ajuda">Salvo neste computador — não sincronizado</span>
+        )}
+        {erroRascunho && <span className="erro" role="alert">{erroRascunho}</span>}
         <span className="ajuda">Total estimado <strong className="num" style={{ color: "var(--grafite)" }}>{formatarMoeda(total)}</strong></span>
         {erro && <span className="erro" role="alert">{erro}</span>}
       </div>

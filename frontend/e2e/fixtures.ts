@@ -262,3 +262,27 @@ export const PREVIA_IMPORTACAO = {
     ja_emitida_anteriormente: 2,
   },
 };
+
+const ITEM_RASCUNHO = {
+  produto_id: "p0", quantidade: "5", valor_unitario_override: null, cfop_override: null, aliquota_interna_destino: null,
+};
+
+export const RASCUNHOS_NFE = [
+  {
+    id: "r1", modelo: 65, resumo: "NFC-e · 1 item · R$ 44,50",
+    atualizado_em: "2026-12-10T13:00:00Z", atualizado_por_email: "operador@exemplo.com.br",
+    dados: {
+      cliente_id: null, itens: [ITEM_RASCUNHO], natureza_operacao: "VENDA DE MERCADORIA",
+      indicador_presenca: 1, modalidade_frete: 9, forma_pagamento: "01", informacoes_complementares: "",
+    },
+  },
+  {
+    id: "r2", modelo: 55, resumo: "NF-e · 2 itens · R$ 120,30",
+    atualizado_em: "2026-12-09T18:20:00Z", atualizado_por_email: "caixa@exemplo.com.br",
+    dados: {
+      cliente_id: "c1", itens: [ITEM_RASCUNHO, { ...ITEM_RASCUNHO, produto_id: "p1", quantidade: "6" }],
+      natureza_operacao: "VENDA DE MERCADORIA", indicador_presenca: 9, modalidade_frete: 9,
+      forma_pagamento: "17", informacoes_complementares: "",
+    },
+  },
+];

@@ -637,6 +637,7 @@ td.col-secundaria { color: var(--ardosia); }
 .faixa.faixa-erro { border-left-color: var(--erro); }
 .faixa.faixa-erro svg { color: var(--erro); }
 .faixa-acao { margin-left: auto; align-self: center; }
+.botoes-faixa { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
 /* -- importacao ----------------------------------------------------------- */
 

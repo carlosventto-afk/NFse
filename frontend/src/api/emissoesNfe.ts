@@ -19,6 +19,8 @@ export interface DadosEmissaoNfe {
   modalidade_frete: number;
   forma_pagamento: string;
   informacoes_complementares: string;
+  // Rascunho de onde a nota veio: a API o apaga junto com a criacao da nota.
+  rascunho_id?: string | null;
 }
 
 function numeroOuNulo(valor: string | null): number | null {
@@ -46,6 +48,7 @@ export function criarEmissaoNfe(dados: DadosEmissaoNfe): Promise<EmissaoNfe> {
     modalidade_frete: dados.modalidade_frete,
     forma_pagamento: dados.forma_pagamento,
     informacoes_complementares: dados.informacoes_complementares.trim() || null,
+    rascunho_id: dados.rascunho_id ?? null,
   });
 }
 
