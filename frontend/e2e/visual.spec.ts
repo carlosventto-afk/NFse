@@ -290,3 +290,56 @@ test("emitir com rascunho envia rascunho_id e 409 avisa", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("Notas NF-e");
   expect(enviado.rascunho_id).toBe("r1");
 });
+
+// Correcoes da revisao final.
+test("falha ao abrir rascunho nao deixa a tela ligada a ele", async ({ page }) => {
+  await logado(page);
+  const chamadas: string[] = [];
+  await page.route("**/api/rascunhos-nfe**", (route) => {
+    const req = route.request();
+    const caminho = new URL(req.url()).pathname;
+    if (caminho === "/api/rascunhos-nfe/r500" && req.method() === "GET") return json(route, { detail: "erro" }, 500);
+    if (req.method() === "GET") return route.fallback();
+    chamadas.push(`${req.method()} ${caminho}`);
+    return json(route, {
+      id: "r10", modelo: 65, resumo: "x", atualizado_em: new Date().toISOString(),
+      atualizado_por_email: "operador@exemplo.com.br", dados: {},
+    }, 201);
+  });
+  await page.goto("/emitir-nfce?rascunho=r500");
+  await expect(page.getByText(/não foi possível abrir o rascunho/i)).toBeVisible();
+  await page.locator('[id^="produto-"]').first().fill("Sabao");
+  await page.getByRole("option", { name: /sabao liquido/i }).click();
+  await page.getByRole("button", { name: /salvar rascunho/i }).click();
+  await expect(page.getByText(/rascunho salvo às/i)).toBeVisible();
+  expect(chamadas).toEqual(["POST /api/rascunhos-nfe"]);
+});
+
+test("emitir que falha sem 409 mantem a copia local", async ({ page }) => {
+  await logado(page);
+  await page.route("**/api/emissoes-nfe", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    return json(route, { detail: "Servidor indisponível" }, 500);
+  });
+  await page.goto("/emitir-nfce");
+  await page.locator('[id^="produto-"]').first().fill("Sabao");
+  await page.getByRole("option", { name: /sabao liquido/i }).click();
+  await page.locator('[id^="qtd-"]').first().fill("3");
+  await page.getByRole("button", { name: /emitir nfc-e/i }).click();
+  await expect(page.getByRole("alert")).toContainText("indisponível");
+  await page.reload();
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(page.locator('[id^="qtd-"]').first()).toHaveValue("3");
+});
+
+test("alteracao local nao enviada vence mesmo com o relogio do computador atrasado", async ({ page }) => {
+  await logado(page);
+  const dados = { ...fx.RASCUNHOS_NFE[0].dados, itens: [{ ...fx.RASCUNHOS_NFE[0].dados.itens[0], quantidade: "7" }] };
+  await page.addInitScript(([chave, valor]) => localStorage.setItem(chave, valor), [
+    CHAVE_LOCAL_R1,
+    JSON.stringify({ salvo_em: "2026-12-10T12:00:00Z", dados, pendente: true, base: fx.RASCUNHOS_NFE[0].atualizado_em }),
+  ] as const);
+  await page.goto("/emitir-nfce?rascunho=r1");
+  await expect(page.locator('[id^="qtd-"]').first()).toHaveValue("7");
+  await expect(page.getByText(/ainda não enviadas/i)).toBeVisible();
+});

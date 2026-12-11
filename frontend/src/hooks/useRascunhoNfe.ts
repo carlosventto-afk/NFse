@@ -3,7 +3,7 @@ import { ApiError } from "../api/client";
 import { atualizarRascunhoNfe, criarRascunhoNfe, obterRascunhoNfe } from "../api/rascunhosNfe";
 import type { DadosFormNfe } from "../api/types";
 import { useAuth } from "../context/AuthContext";
-import { apagarLocal, chaveRascunho, gravarLocal, lerLocal } from "../lib/rascunhoLocal";
+import { apagarLocal, chaveRascunho, copiaLocalVence, gravarLocal, lerLocal } from "../lib/rascunhoLocal";
 
 const ESPERA_LOCAL_MS = 2000;
 const INTERVALO_SERVIDOR_MS = 30000;
@@ -52,6 +52,8 @@ export function useRascunhoNfe(modelo: 55 | 65, rascunhoIdInicial: string | null
   const resumoRef = useRef("");
   const alteradoRef = useRef(false);
   const timerLocalRef = useRef<number | null>(null);
+  // atualizado_em do servidor em que o formulario se apoia.
+  const baseRef = useRef<string | null>(null);
 
   const chave = useCallback(
     (id: string | null) => chaveRascunho(empresaId, usuarioId, modelo, id ?? "novo"),
@@ -77,7 +79,11 @@ export function useRascunhoNfe(modelo: 55 | 65, rascunhoIdInicial: string | null
 
   const gravarAgora = useCallback(() => {
     cancelarTimerLocal();
-    if (dadosRef.current) gravarLocal(chave(idRef.current), dadosRef.current);
+    if (dadosRef.current) {
+      gravarLocal(chave(idRef.current), dadosRef.current, {
+        pendente: alteradoRef.current, base: baseRef.current,
+      });
+    }
   }, [chave]);
 
   const enviarAtualizacao = useCallback(async () => {
@@ -85,17 +91,24 @@ export function useRascunhoNfe(modelo: 55 | 65, rascunhoIdInicial: string | null
     if (!id || !dadosRef.current || estadoRef.current === "sumiu") return;
     alteradoRef.current = false;
     try {
-      await atualizarRascunhoNfe(id, modelo, dadosRef.current, resumoRef.current);
+      const enviado = dadosRef.current;
+      const salvo = await atualizarRascunhoNfe(id, modelo, enviado, resumoRef.current);
       if (idRef.current !== id) return;
+      baseRef.current = salvo.atualizado_em;
       setSalvoEm(new Date());
-      mudarEstado(alteradoRef.current ? "pendente" : "salvo");
+      if (alteradoRef.current) {
+        mudarEstado("pendente");
+      } else {
+        gravarLocal(chave(id), enviado, { pendente: false, base: salvo.atualizado_em });
+        mudarEstado("salvo");
+      }
     } catch (e) {
       alteradoRef.current = true;
       if (idRef.current !== id) return;
       mudarEstado(eh404(e) ? "sumiu" : "pendente");
       if (!eh404(e)) throw e;
     }
-  }, [modelo, mudarEstado]);
+  }, [modelo, chave, mudarEstado]);
 
   // Sincronizacao periodica com o servidor, so para rascunho ja salvo la.
   useEffect(() => {
@@ -124,8 +137,9 @@ export function useRascunhoNfe(modelo: 55 | 65, rascunhoIdInicial: string | null
     const local = lerLocal(chave(id));
     try {
       const remoto = await obterRascunhoNfe(id);
+      baseRef.current = remoto.atualizado_em;
       setSalvoEm(new Date(remoto.atualizado_em));
-      if (local && new Date(local.salvo_em) > new Date(remoto.atualizado_em)) {
+      if (local && copiaLocalVence(local, remoto.atualizado_em)) {
         dadosRef.current = local.dados;
         alteradoRef.current = true;
         mudarEstado("pendente");
@@ -146,12 +160,17 @@ export function useRascunhoNfe(modelo: 55 | 65, rascunhoIdInicial: string | null
       if (local) {
         dadosRef.current = local.dados;
         alteradoRef.current = true;
+        baseRef.current = local.base ?? null;
         mudarEstado("pendente");
         return { dados: local.dados, origem: "local_mais_novo" };
       }
+      // Sem o rascunho nem copia: a tela nao fica ligada a ele, senao um
+      // formulario em branco sobrescreveria (ou emitiria e apagaria) o
+      // rascunho de outra pessoa.
+      mudarId(null);
       throw e;
     }
-  }, [rascunhoIdInicial, chave, mudarEstado]);
+  }, [rascunhoIdInicial, chave, mudarEstado, mudarId]);
 
   const registrar = useCallback((dados: DadosFormNfe, resumo: string) => {
     dadosRef.current = dados;
@@ -165,9 +184,11 @@ export function useRascunhoNfe(modelo: 55 | 65, rascunhoIdInicial: string | null
   const criarNovo = useCallback(async (chaveAntiga: string) => {
     if (!dadosRef.current) return;
     alteradoRef.current = false;
-    const criado = await criarRascunhoNfe(modelo, dadosRef.current, resumoRef.current);
+    const enviado = dadosRef.current;
+    const criado = await criarRascunhoNfe(modelo, enviado, resumoRef.current);
+    baseRef.current = criado.atualizado_em;
     // A copia local passa para a chave do rascunho criado.
-    gravarLocal(chave(criado.id), dadosRef.current);
+    gravarLocal(chave(criado.id), enviado, { pendente: alteradoRef.current, base: criado.atualizado_em });
     apagarLocal(chaveAntiga);
     mudarId(criado.id);
     setSalvoEm(new Date(criado.atualizado_em));
@@ -193,6 +214,7 @@ export function useRascunhoNfe(modelo: 55 | 65, rascunhoIdInicial: string | null
     apagarLocal(chave(idRef.current));
     dadosRef.current = null;
     alteradoRef.current = false;
+    baseRef.current = null;
     // Descartado ou emitido: a tela deixa de estar ligada a um rascunho.
     mudarId(null);
     mudarEstado("livre");
@@ -206,15 +228,19 @@ export function useRascunhoNfe(modelo: 55 | 65, rascunhoIdInicial: string | null
     const antiga = chave(idRef.current);
     mudarId(null);
     mudarEstado("livre");
-    if (dadosRef.current) gravarLocal(chave(null), dadosRef.current);
+    baseRef.current = null;
+    if (dadosRef.current) gravarLocal(chave(null), dadosRef.current, { pendente: true });
     if (antiga !== chave(null)) apagarLocal(antiga);
   }, [chave, mudarId, mudarEstado]);
 
-  // Antes de emitir: nenhuma gravacao atrasada deve recriar a copia depois.
+  // Antes de emitir: grava ja a copia local (se a emissao falhar e a aba for
+  // fechada, nada se perde) e cancela a gravacao atrasada, que recriaria a
+  // copia depois de uma emissao bem-sucedida. O sucesso apaga a copia via
+  // descartarLocal; a falha mantem tudo como estava, inclusive a marca de
+  // alteracao para a sincronizacao.
   const encerrar = useCallback(() => {
-    cancelarTimerLocal();
-    alteradoRef.current = false;
-  }, []);
+    gravarAgora();
+  }, [gravarAgora]);
 
   return {
     estado, rascunhoId, salvoEm,

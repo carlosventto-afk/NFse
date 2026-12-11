@@ -9,6 +9,11 @@ import type { DadosFormNfe } from "../api/types";
 export interface CopiaLocal {
   salvo_em: string;
   dados: DadosFormNfe;
+  // pendente: ha alteracao ainda nao enviada ao servidor; base: o
+  // atualizado_em do servidor (relogio do servidor) em que a copia se apoia.
+  // Juntos dispensam comparar o relogio do navegador com o do servidor.
+  pendente?: boolean;
+  base?: string | null;
 }
 
 export function chaveRascunho(
@@ -28,9 +33,11 @@ export function lerLocal(chave: string): CopiaLocal | null {
   }
 }
 
-export function gravarLocal(chave: string, dados: DadosFormNfe): void {
+export function gravarLocal(
+  chave: string, dados: DadosFormNfe, extra: { pendente?: boolean; base?: string | null } = {},
+): void {
   try {
-    localStorage.setItem(chave, JSON.stringify({ salvo_em: new Date().toISOString(), dados }));
+    localStorage.setItem(chave, JSON.stringify({ salvo_em: new Date().toISOString(), dados, ...extra }));
   } catch {
     // sem localStorage: segue sem copia local
   }
@@ -42,6 +49,15 @@ export function apagarLocal(chave: string): void {
   } catch {
     // idem
   }
+}
+
+// A copia local deve vencer a do servidor? Com a marca "pendente", vence se
+// o servidor nao mudou desde a base dela; copia antiga (sem a marca) ou
+// servidor alterado por outra pessoa: o mais novo pelo horario vence.
+export function copiaLocalVence(copia: CopiaLocal, atualizadoEmServidor: string): boolean {
+  if (copia.pendente === false) return false;
+  if (copia.pendente && (!copia.base || copia.base === atualizadoEmServidor)) return true;
+  return new Date(copia.salvo_em) > new Date(atualizadoEmServidor);
 }
 
 // Formulario sem nada escolhido nao vale uma faixa de "nota nao emitida".
