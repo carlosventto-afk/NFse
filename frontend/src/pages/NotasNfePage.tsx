@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PackagePlus, Receipt, RefreshCw } from "lucide-react";
 import { cancelarEmissaoNfe, listarEmissoesNfe, reenviarEmissaoNfe, urlPdfNfe, urlXmlCancelamentoNfe, urlXmlNfe } from "../api/emissoesNfe";
-import { textoErros } from "../lib/erros";
+import { estadoIncertoNaSefaz, textoErros } from "../lib/erros";
 import { listarClientes } from "../api/clientes";
 import { excluirRascunhoNfe, listarRascunhosNfe } from "../api/rascunhosNfe";
 import { useAuth } from "../context/AuthContext";
@@ -296,12 +296,12 @@ export default function NotasNfePage({ modelo, abasDocumento }: { modelo: 55 | 6
                         )}
                         {emissao.status === "rejeitada" && !emissao.protocolo_autorizacao && (
                           <>
-                            <Link
+                            {!estadoIncertoNaSefaz(emissao.chave_acesso, emissao.erros) && <Link
                               className="botao-secundario"
                               to={`${emissao.modelo === 65 ? "/emitir-nfce" : "/emitir-nfe"}?nota=${emissao.id}`}
                             >
                               Corrigir
-                            </Link>
+                            </Link>}
                             <MenuAcoes
                               itens={[
                                 { rotulo: "Reenviar agora", onClick: () => reenviar(emissao.id) },

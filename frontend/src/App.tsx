@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import RotaProtegida from "./components/RotaProtegida";
 import Layout from "./components/Layout";
@@ -42,8 +42,8 @@ export default function App() {
               <Route path="/clientes" element={<ClientesPage />} />
               <Route path="/importar-csv" element={<ImportarCsvPage />} />
               <Route path="/produtos" element={<ProdutosPage />} />
-              <Route path="/emitir-nfe" element={<EmissaoNfePage modelo={55} />} />
-              <Route path="/emitir-nfce" element={<EmissaoNfePage key="nfce" modelo={65} />} />
+              <Route path="/emitir-nfe" element={<RotaEmissaoNfe modelo={55} />} />
+              <Route path="/emitir-nfce" element={<RotaEmissaoNfe modelo={65} />} />
               <Route path="/notas-nfe" element={<RedirecionarParaNotas documento="nfe" />} />
             </Route>
           </Route>
@@ -51,4 +51,13 @@ export default function App() {
       </AuthProvider>
     </BrowserRouter>
   );
+}
+
+/** Remonta a tela ao entrar ou sair do modo "corrigir nota" (?nota=): sem
+ * isso, ir de /emitir-nfe?nota=X para /emitir-nfe mantinha os dados da nota
+ * rejeitada no formulario de uma nota nova. (O ?rascunho= nao entra na
+ * chave: a URL passa a te-lo ao salvar, sem trocar de nota.) */
+function RotaEmissaoNfe({ modelo }: { modelo: 55 | 65 }) {
+  const [parametros] = useSearchParams();
+  return <EmissaoNfePage key={`${modelo}-${parametros.get("nota") ?? "nova"}`} modelo={modelo} />;
 }

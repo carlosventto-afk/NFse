@@ -628,3 +628,30 @@ test("nota denegada nao oferece corrigir", async ({ page }) => {
   await expect(linha.getByRole("link", { name: "Corrigir" })).toHaveCount(0);
   await expect(linha.getByRole("button", { name: "Ações" })).toHaveCount(0);
 });
+
+test("nota com envio sem resposta so oferece reenviar", async ({ page }) => {
+  await logado(page);
+  const incerta = {
+    ...fx.EMISSOES_NFE[2], chave_acesso: "15261112345678000199550010000000851000000851",
+    erros: '[{"codigo": "TRANSPORTE", "titulo": "timeout ao falar com a SEFAZ"}]',
+  };
+  await page.route("**/api/emissoes-nfe", (route) => json(route, [incerta]));
+  await page.goto("/notas?documento=nfe");
+  const linha = page.getByRole("row", { name: /1\/85/ });
+  await expect(linha.getByText(/TRANSPORTE: timeout/)).toBeVisible();
+  await expect(linha.getByRole("link", { name: "Corrigir" })).toHaveCount(0);
+  await linha.getByRole("button", { name: "Ações" }).click();
+  await expect(page.getByRole("menuitem", { name: "Reenviar agora" })).toBeVisible();
+});
+
+test("sair da correcao para emitir nota nova limpa o formulario", async ({ page }) => {
+  await logado(page);
+  await page.goto("/emitir-nfe?nota=n2");
+  await expect(page.locator('[id^="qtd-"]').first()).toHaveValue("10");
+  await page.getByLabel("Ir para tela").fill("Emitir NF-e");
+  await page.getByRole("option", { name: /Emitir NF-e/ }).click();
+  await expect(page).toHaveURL(/\/emitir-nfe$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Emitir NF-e" })).toBeVisible();
+  await expect(page.locator('[id^="qtd-"]').first()).toHaveValue("1");
+  await expect(page.getByRole("button", { name: /salvar rascunho/i })).toBeVisible();
+});
