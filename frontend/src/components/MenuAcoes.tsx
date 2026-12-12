@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export type ItemMenuAcoes = { rotulo: string; onClick: () => void; perigo?: boolean };
 
@@ -65,7 +66,7 @@ export default function MenuAcoes({ itens }: { itens: ItemMenuAcoes[] }) {
       >
         Ações
       </button>
-      {aberto && (
+      {aberto && createPortal(
         <div
           ref={painelRef}
           className="menu-acoes-painel"
@@ -86,7 +87,10 @@ export default function MenuAcoes({ itens }: { itens: ItemMenuAcoes[] }) {
               {item.rotulo}
             </button>
           ))}
-        </div>
+        </div>,
+        // No body, fora da tabela: a coluna de acoes e sticky (cria contexto
+        // de empilhamento), e o painel ficava por baixo da linha seguinte.
+        document.body,
       )}
     </>
   );
