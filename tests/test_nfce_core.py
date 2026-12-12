@@ -108,8 +108,28 @@ def test_amapa_usa_o_svrs_da_nfce(ambiente, host):
     assert "nfce" not in url_servico("AP", ambiente, "autorizacao")  # modelo 55 inalterado
 
 
+@pytest.mark.parametrize("ambiente,host", [
+    ("homologacao", "nfce-homologacao.svrs.rs.gov.br"), ("producao", "nfce.svrs.rs.gov.br"),
+])
+def test_para_usa_o_svrs_da_nfce(ambiente, host):
+    assert host in url_servico("PA", ambiente, "autorizacao", modelo=65)
+    assert host in url_servico("PA", ambiente, "consulta_protocolo", modelo=65)
+
+
+def test_para_tem_qrcode_e_url_de_consulta_da_sefa():
+    # ENCAT (nfce.encat.org/desenvolvedor/qrcode) e consulta por chave no
+    # padrao www.<sefaz>.<uf>.gov.br/nfce/consulta (sped-nfe).
+    assert urls_qrcode_nfce("PA", "producao") == (
+        "https://appnfc.sefa.pa.gov.br/portal/view/consultas/nfce/nfceForm.seam",
+        "http://www.sefa.pa.gov.br/nfce/consulta",
+    )
+    qrcode_hml, chave_hml = urls_qrcode_nfce("PA", "homologacao")
+    assert qrcode_hml == "https://appnfc.sefa.pa.gov.br/portal-homologacao/view/consultas/nfce/nfceForm.seam"
+    assert len(chave_hml) <= 85  # limite do campo urlChave
+
+
 def test_uf_sem_nfce_configurada_e_recusada_com_mensagem():
     with pytest.raises(ValueError, match="NFC-e"):
-        url_servico("PA", "producao", "autorizacao", modelo=65)
+        url_servico("MG", "producao", "autorizacao", modelo=65)
     with pytest.raises(ValueError, match="NFC-e"):
         urls_qrcode_nfce("MG", "producao")
