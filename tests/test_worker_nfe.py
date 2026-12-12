@@ -42,6 +42,7 @@ async def _criar_emissao_nfe_pendente(
     cfop_item: str = "5102",
     empresa_ambiente: AmbienteEnum = AmbienteEnum.homologacao,
     ambiente: AmbienteEnum | None = None,
+    modelo: int = 55,
 ) -> EmissaoNfe:
     fernet_key = fernet_key or get_settings().fernet_key
     # Invariante do worker: chave_acesso e ambiente sao gravados JUNTOS (mesmo
@@ -64,6 +65,9 @@ async def _criar_emissao_nfe_pendente(
         razao_social="Loja Teste Ltda", logradouro="Avenida Nazare", numero="100",
         bairro="Nazare", cep="66035000",
     )
+    if modelo == 65:
+        empresa.nfce_id_csc = "000001"
+        empresa.nfce_csc_cifrado = cifrar("CSC-DE-TESTE-0123456789", fernet_key)
     db_session.add(empresa)
     await db_session.flush()
     cliente = Cliente(
@@ -80,7 +84,7 @@ async def _criar_emissao_nfe_pendente(
     emissao = EmissaoNfe(
         empresa_id=empresa.id, cliente_id=cliente.id, serie=serie, numero=numero, status=status,
         protocolo_autorizacao=protocolo_autorizacao, chave_acesso=chave_acesso, xml_nfe=xml_nfe,
-        tentativas_reemissao=tentativas_reemissao, ambiente=ambiente,
+        tentativas_reemissao=tentativas_reemissao, ambiente=ambiente, modelo=modelo,
     )
     if criado_em is not None:
         emissao.criado_em = criado_em
@@ -816,3 +820,41 @@ async def test_falha_ao_preparar_conexao_com_a_sefaz_rejeita_com_o_motivo(mock_c
     assert erro["codigo"] == "ERRO_INTERNO"
     assert "FileNotFoundError" in erro["titulo"]
     assert emissao.proxima_tentativa_em is not None  # tenta de novo sozinha depois da correcao
+
+
+
+async def test_nfce_usa_o_momento_do_envio_no_dh_emi(db_session):
+    # Rejeicao 704: a SEFAZ recusa NFC-e com dhEmi mais de 5 min antes do
+    # recebimento. Presa em criado_em, toda NFC-e reenviada depois de 5 min
+    # (correcao, retentativa) cairia nela.
+    criado_em = datetime(2026, 9, 15, 13, 30, tzinfo=timezone.utc)
+    emissao = await _criar_emissao_nfe_pendente(db_session, criado_em=criado_em, modelo=65)
+    empresa = await db_session.get(Empresa, emissao.empresa_id)
+
+    antes = datetime.now(timezone.utc).replace(microsecond=0)
+    chave, assinado = await worker._montar_e_assinar_nfe(
+        db_session, emissao, empresa, AmbienteEnum.homologacao, get_settings(),
+    )
+
+    assert chave[2:6] == antes.strftime("%y%m")
+    dh_emi = datetime.fromisoformat(etree.fromstring(assinado).findtext(f".//{{{NFE_NS}}}dhEmi"))
+    assert antes <= dh_emi <= datetime.now(timezone.utc) + timedelta(seconds=1)
+
+
+@patch("app.worker.SefazClient")
+async def test_nfce_reenviada_em_outro_mes_grava_chave_nova(mock_client_cls, db_session):
+    # A chave antiga (outro AAMM) nao consta na SEFAZ (217): enviar com a
+    # chave nova e seguro e e o unico jeito de a NFC-e passar.
+    mock_client_cls.return_value.consultar_protocolo = AsyncMock(return_value=_consulta(False, "217"))
+    mock_client_cls.return_value.autorizar = AsyncMock(return_value=_resposta_autorizada("888"))
+    emissao = await _criar_emissao_nfe_pendente(
+        db_session, chave_acesso=_CHAVE_ANTERIOR, xml_nfe=_XML_ANTERIOR, modelo=65,
+    )
+
+    assert await processar_uma_pendente_nfe(db_session, get_settings()) is True
+
+    mock_client_cls.return_value.autorizar.assert_called_once()
+    await db_session.refresh(emissao)
+    assert emissao.status == StatusEmissao.autorizada
+    assert emissao.chave_acesso != _CHAVE_ANTERIOR
+    assert emissao.chave_acesso[2:6] == datetime.now(timezone.utc).strftime("%y%m")

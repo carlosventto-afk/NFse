@@ -676,7 +676,8 @@ async def _montar_e_assinar_nfe(
     da empresa: o tpAmb do XML tem que bater com a SEFAZ para onde ele vai.
 
     Roda a cada tentativa que vai enviar (ver processar_uma_pendente_nfe).
-    dh_emi = emissao.criado_em (fixo desde a criacao da linha), entao a chave
+    NFC-e e excecao: dh_emi = hora do envio (rejeicao 704), e a chave pode
+    mudar se o mes virar. Para NF-e, dh_emi = emissao.criado_em (fixo desde a criacao da linha), entao a chave
     -- cUF + AAMM + CNPJ + serie + numero + cNF(serie+numero) -- sai identica
     em toda retentativa, mesmo cruzando a virada do mes. A chave sai do Id do
     infNFe que o proprio build_nfe_xml gravou -- uma unica fonte de verdade,
@@ -707,7 +708,12 @@ async def _montar_e_assinar_nfe(
     ]
     nfe_data = montar_nfe_data(
         empresa, cliente, emissao.serie, emissao.numero, produtos_por_id, itens,
-        dh_emi=emissao.criado_em, ambiente=ambiente,
+        # NFC-e: hora do envio -- a SEFAZ recusa dhEmi mais de 5 min antes do
+        # recebimento (rejeicao 704), entao nenhuma retentativa/correcao de
+        # NFC-e passaria presa ao criado_em. NF-e tolera atraso: fica presa
+        # ao criado_em para a chave nao mudar entre tentativas.
+        dh_emi=datetime.now(timezone.utc) if emissao.modelo == 65 else emissao.criado_em,
+        ambiente=ambiente,
         operacao=DadosOperacao(
             natureza_operacao=emissao.natureza_operacao,
             indicador_presenca=emissao.indicador_presenca,
@@ -902,7 +908,10 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
             )
             return True
 
-        if ja_submetida and chave != emissao.chave_acesso:
+        # NFC-e pode ganhar chave nova (o AAMM vem da hora do envio): so se
+        # chega aqui depois de a SEFAZ dizer 217 para a chave antiga, entao
+        # enviar com a nova nao duplica nota.
+        if ja_submetida and chave != emissao.chave_acesso and emissao.modelo != 65:
             # Nunca deveria acontecer: a chave so depende de criado_em, CNPJ,
             # UF, serie e numero, que nao mudam depois da criacao da linha.
             # Se mudou, enviar criaria uma NF-e com OUTRA chave pra mesma
