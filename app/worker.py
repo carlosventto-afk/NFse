@@ -816,6 +816,17 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
     except (CertificateError, InvalidToken, ValueError) as exc:
         await _marcar_rejeitada(session, emissao, "CERTIFICADO_OU_DADOS", _detalhe_certificado(exc))
         return True
+    except Exception as exc:
+        # Falha do proprio sistema ao preparar a conexao (ex.: arquivo das
+        # raizes ICP-Brasil ausente). Nada foi enviado; recusa com o motivo e
+        # o backoff tenta de novo -- em vez de a linha voltar a pendente no
+        # rollback e ficar "Em processamento" para sempre.
+        logger.exception("erro inesperado ao preparar a conexao com a SEFAZ para a NF-e %s", emissao.id)
+        await _marcar_rejeitada(
+            session, emissao, "ERRO_INTERNO",
+            f"erro inesperado ao preparar a conexao com a SEFAZ ({type(exc).__name__}: {exc})",
+        )
+        return True
 
     # `except Exception` abaixo escopado SO as chamadas a SEFAZ (nunca ao
     # resto da funcao): qualquer falha nelas (SefazTransporteError, TLS,

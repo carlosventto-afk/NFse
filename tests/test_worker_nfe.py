@@ -798,3 +798,21 @@ async def test_loop_worker_erro_numa_fila_nao_impede_as_outras(monkeypatch):
         await worker.loop_worker(_FabricaFalsa(), intervalo_segundos=99)
 
     assert chamadas == ["spedy", "pendente_nfe"]
+
+
+@patch("app.worker.SefazClient")
+async def test_falha_ao_preparar_conexao_com_a_sefaz_rejeita_com_o_motivo(mock_client_cls, db_session):
+    # Caso real: o arquivo das raizes ICP-Brasil faltava na imagem e o
+    # SefazClient levantava FileNotFoundError a cada volta do loop -- a nota
+    # ficava "Em processamento" para sempre, sem motivo na tela.
+    mock_client_cls.side_effect = FileNotFoundError(2, "No such file or directory")
+    emissao = await _criar_emissao_nfe_pendente(db_session)
+
+    assert await processar_uma_pendente_nfe(db_session, get_settings()) is True
+
+    await db_session.refresh(emissao)
+    assert emissao.status == StatusEmissao.rejeitada
+    erro = json.loads(emissao.erros)[0]
+    assert erro["codigo"] == "ERRO_INTERNO"
+    assert "FileNotFoundError" in erro["titulo"]
+    assert emissao.proxima_tentativa_em is not None  # tenta de novo sozinha depois da correcao
