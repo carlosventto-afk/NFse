@@ -6,8 +6,10 @@ Espelha app/routers/emissoes.py (NFS-e): a criacao so grava a linha em
 Mesma semantica de status da NFS-e: `pendente` e a fila automatica do
 worker; `aguardando_emissao` (rascunho que o worker ignora) nao e usado aqui.
 """
+import json
 import uuid
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 
 from cryptography.fernet import InvalidToken
 
@@ -356,6 +358,41 @@ async def _travar_rejeitada(session: AsyncSession, emissao_id: uuid.UUID, empres
     return emissao
 
 
+# Recusas do worker em que a SEFAZ pode ja ter autorizado a chave gravada
+# (envio sem resposta, consulta sem conclusao). Corrigir os dados agora faria
+# o banco divergir do XML que a SEFAZ autorizou; so "Reenviar" (que consulta
+# antes de mandar de novo) e seguro.
+CODIGOS_ESTADO_INCERTO = {
+    "TRANSPORTE", "CONSULTA_NFE", "CONSULTA_INCONCLUSIVA", "AMBIENTE_DESCONHECIDO", "CHAVE_DIVERGENTE",
+}
+# NF-e mantem o dhEmi da criacao; a SEFAZ recusa data de emissao com mais
+# de 30 dias (rejeicao 228). Margem de um dia.
+DIAS_MAXIMOS_CORRECAO_NFE = 29
+
+
+def _codigos_de_erro(emissao: EmissaoNfe) -> set[str]:
+    try:
+        return {str(e.get("codigo")) for e in json.loads(emissao.erros or "[]") if isinstance(e, dict)}
+    except (ValueError, TypeError):
+        return set()
+
+
+def _conferir_pode_corrigir(emissao: EmissaoNfe) -> None:
+    if emissao.chave_acesso and _codigos_de_erro(emissao) & CODIGOS_ESTADO_INCERTO:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "A SEFAZ pode já ter recebido esta nota (o último envio ficou sem resposta). "
+                "Use Reenviar: o sistema consulta a SEFAZ antes de mandar de novo"
+            ),
+        )
+    if emissao.modelo == 55 and emissao.criado_em < datetime.now(timezone.utc) - timedelta(days=DIAS_MAXIMOS_CORRECAO_NFE):
+        raise HTTPException(
+            status_code=409,
+            detail="NF-e criada há mais de 30 dias: a SEFAZ recusa a data de emissão. Emita uma nova nota",
+        )
+
+
 def _voltar_para_fila(emissao: EmissaoNfe) -> None:
     # Chave/XML gravados ficam: o worker consulta a SEFAZ antes de reenviar.
     emissao.status = StatusEmissao.pendente
@@ -384,6 +421,7 @@ async def corrigir_emissao_nfe(
     """Corrige uma nota rejeitada e a recoloca na fila com a MESMA serie e
     numero: rejeitada nunca passou a existir na SEFAZ."""
     emissao = await _travar_rejeitada(session, emissao_id, contexto.empresa_id)
+    _conferir_pode_corrigir(emissao)
     if dados.modelo != emissao.modelo:
         raise HTTPException(status_code=422, detail="Não é possível trocar o modelo da nota ao corrigir")
     cliente, itens_resolvidos = await _validar_pedido(session, contexto.empresa_id, dados)

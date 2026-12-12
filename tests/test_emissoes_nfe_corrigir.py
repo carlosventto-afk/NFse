@@ -150,3 +150,45 @@ async def test_obter_emissao_e_de_outra_empresa_404(db_session):
     assert propria.status_code == 200
     assert propria.json()["numero"] == 7
     assert alheia.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("codigo", ["TRANSPORTE", "CONSULTA_NFE", "CONSULTA_INCONCLUSIVA"])
+async def test_corrigir_com_estado_incerto_na_sefaz_devolve_409(db_session, codigo):
+    # A SEFAZ pode ja ter autorizado a chave gravada: editar itens agora faria
+    # o banco divergir do XML autorizado. So "Reenviar" (consulta antes).
+    _empresa, token, cliente, produto, nota = await _cenario(
+        db_session, erros=f'[{{"codigo": "{codigo}", "titulo": "timeout"}}]',
+    )
+
+    corrigir = await _requisitar(db_session, "PUT", f"/api/emissoes-nfe/{nota.id}", token, json=_corpo(cliente, produto))
+    assert corrigir.status_code == 409
+    assert "reenviar" in corrigir.json()["detail"].lower()
+
+    reenviar = await _requisitar(db_session, "POST", f"/api/emissoes-nfe/{nota.id}/reenviar", token)
+    assert reenviar.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_corrigir_estado_incerto_sem_chave_e_permitido(db_session):
+    # Sem chave gravada nada chegou a ser enviado: nao ha o que divergir.
+    _empresa, token, cliente, produto, nota = await _cenario(
+        db_session, chave_acesso=None, erros='[{"codigo": "TRANSPORTE", "titulo": "timeout"}]',
+    )
+
+    resposta = await _requisitar(db_session, "PUT", f"/api/emissoes-nfe/{nota.id}", token, json=_corpo(cliente, produto))
+
+    assert resposta.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_corrigir_nfe_criada_ha_mais_de_29_dias_devolve_409(db_session):
+    # NF-e mantem o dhEmi da criacao: passados 30 dias a SEFAZ recusa (228).
+    _empresa, token, cliente, produto, nota = await _cenario(
+        db_session, criado_em=datetime.now(timezone.utc) - timedelta(days=31),
+    )
+
+    resposta = await _requisitar(db_session, "PUT", f"/api/emissoes-nfe/{nota.id}", token, json=_corpo(cliente, produto))
+
+    assert resposta.status_code == 409
+    assert "30 dias" in resposta.json()["detail"]
