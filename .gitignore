@@ -8,6 +8,8 @@ __pycache__/
 .env
 *.pfx
 *.pem
+# Raizes publicas da ICP-Brasil: lidas pelo cliente da SEFAZ em producao.
+!nfe_core/certs/icp-brasil-raizes.pem
 *.b64.txt
 Relatorio Stone/
 frontend/e2e/capturas/
