@@ -108,39 +108,20 @@ async def testar_conexao_sefaz(
     )
 
 
-@router.post("", response_model=EmissaoNfeOut, status_code=201)
-async def criar_emissao_nfe(
-    dados: EmissaoNfeIn,
-    contexto: ContextoAutenticado = Depends(get_empresa_ativa),
-    session: AsyncSession = Depends(get_db),
-) -> EmissaoNfeOut:
-    rascunho = None
-    if dados.rascunho_id is not None:
-        # FOR UPDATE: duas emissoes simultaneas do mesmo rascunho se
-        # serializam aqui; a segunda ja nao o encontra e recebe 409 -- nunca
-        # duas notas (resposta perdida + novo clique).
-        rascunho = (await session.execute(
-            select(RascunhoNfe)
-            .where(RascunhoNfe.id == dados.rascunho_id, RascunhoNfe.empresa_id == contexto.empresa_id)
-            .with_for_update()
-        )).scalar_one_or_none()
-        if rascunho is None:
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Esta nota já foi emitida a partir deste rascunho, ou ele foi excluído "
-                    "— confira em Notas NF-e antes de emitir de novo"
-                ),
-            )
+async def _validar_pedido(
+    session: AsyncSession, empresa_id: uuid.UUID, dados: EmissaoNfeIn,
+) -> tuple[Cliente | None, list[dict]]:
+    """Valida cliente, CSC (NFC-e) e produtos e resolve preco/CFOP de cada
+    item. Mesma regra para criar e para corrigir uma nota rejeitada."""
     cliente = None
     if dados.cliente_id is not None:
         cliente = await session.get(Cliente, dados.cliente_id)
-        if cliente is None or cliente.empresa_id != contexto.empresa_id:
+        if cliente is None or cliente.empresa_id != empresa_id:
             raise HTTPException(status_code=404, detail="Cliente nao encontrado")
         if not cliente.ativo:
             raise HTTPException(status_code=422, detail="Cliente inativo")
     if dados.modelo == 65:
-        empresa = await session.get(Empresa, contexto.empresa_id)
+        empresa = await session.get(Empresa, empresa_id)
         if not empresa.nfce_csc_configurado:
             raise HTTPException(
                 status_code=422,
@@ -151,7 +132,7 @@ async def criar_emissao_nfe(
     produtos_por_id = {
         produto.id: produto
         for produto in (await session.execute(
-            select(Produto).where(Produto.id.in_(ids_produtos), Produto.empresa_id == contexto.empresa_id)
+            select(Produto).where(Produto.id.in_(ids_produtos), Produto.empresa_id == empresa_id)
         )).scalars().all()
     }
     if len(produtos_por_id) != len(ids_produtos):
@@ -190,6 +171,34 @@ async def criar_emissao_nfe(
             cfop=item.cfop_override or produto.cfop_padrao,
             aliquota_interna_destino=item.aliquota_interna_destino,
         ))
+    return cliente, itens_resolvidos
+
+
+@router.post("", response_model=EmissaoNfeOut, status_code=201)
+async def criar_emissao_nfe(
+    dados: EmissaoNfeIn,
+    contexto: ContextoAutenticado = Depends(get_empresa_ativa),
+    session: AsyncSession = Depends(get_db),
+) -> EmissaoNfeOut:
+    rascunho = None
+    if dados.rascunho_id is not None:
+        # FOR UPDATE: duas emissoes simultaneas do mesmo rascunho se
+        # serializam aqui; a segunda ja nao o encontra e recebe 409 -- nunca
+        # duas notas (resposta perdida + novo clique).
+        rascunho = (await session.execute(
+            select(RascunhoNfe)
+            .where(RascunhoNfe.id == dados.rascunho_id, RascunhoNfe.empresa_id == contexto.empresa_id)
+            .with_for_update()
+        )).scalar_one_or_none()
+        if rascunho is None:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Esta nota já foi emitida a partir deste rascunho, ou ele foi excluído "
+                    "— confira em Notas NF-e antes de emitir de novo"
+                ),
+            )
+    cliente, itens_resolvidos = await _validar_pedido(session, contexto.empresa_id, dados)
 
     # So reserva o numero depois de validar tudo -- nada de queimar numero
     # numa requisicao que vai ser recusada.
@@ -326,3 +335,89 @@ async def baixar_xml_cancelamento_nfe(
             "Content-Disposition": f'attachment; filename="NFe_{emissao.serie}_{emissao.numero}_cancelamento.xml"',
         },
     )
+
+
+async def _travar_rejeitada(session: AsyncSession, emissao_id: uuid.UUID, empresa_id: uuid.UUID) -> EmissaoNfe:
+    """Trava a nota (FOR UPDATE: o promotor de reemissao automatica do worker
+    pode estar mexendo nela) e confere que ela pode ser corrigida/reenviada."""
+    emissao = (await session.execute(
+        select(EmissaoNfe).where(EmissaoNfe.id == emissao_id).with_for_update()
+    )).scalar_one_or_none()
+    if emissao is None or emissao.empresa_id != empresa_id:
+        raise HTTPException(status_code=404)
+    if emissao.status != StatusEmissao.rejeitada:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Só é possível corrigir ou reenviar uma nota rejeitada (situação atual: {emissao.status})",
+        )
+    if emissao.protocolo_autorizacao is not None:
+        # Uso denegado: a SEFAZ registrou o numero; reenviar so repete a denegacao.
+        raise HTTPException(status_code=409, detail="Nota com uso denegado não pode ser reenviada")
+    return emissao
+
+
+def _voltar_para_fila(emissao: EmissaoNfe) -> None:
+    # Chave/XML gravados ficam: o worker consulta a SEFAZ antes de reenviar.
+    emissao.status = StatusEmissao.pendente
+    emissao.erros = None
+    emissao.proxima_tentativa_em = None
+    emissao.tentativas_reemissao = 0
+
+
+@router.get("/{emissao_id}", response_model=EmissaoNfeOut)
+async def obter_emissao_nfe(
+    emissao_id: uuid.UUID,
+    contexto: ContextoAutenticado = Depends(get_empresa_ativa),
+    session: AsyncSession = Depends(get_db),
+) -> EmissaoNfeOut:
+    emissao = await _obter_emissao_da_empresa(session, emissao_id, contexto.empresa_id)
+    return (await _serializar(session, [emissao]))[0]
+
+
+@router.put("/{emissao_id}", response_model=EmissaoNfeOut)
+async def corrigir_emissao_nfe(
+    emissao_id: uuid.UUID,
+    dados: EmissaoNfeIn,
+    contexto: ContextoAutenticado = Depends(get_empresa_ativa),
+    session: AsyncSession = Depends(get_db),
+) -> EmissaoNfeOut:
+    """Corrige uma nota rejeitada e a recoloca na fila com a MESMA serie e
+    numero: rejeitada nunca passou a existir na SEFAZ."""
+    emissao = await _travar_rejeitada(session, emissao_id, contexto.empresa_id)
+    if dados.modelo != emissao.modelo:
+        raise HTTPException(status_code=422, detail="Não é possível trocar o modelo da nota ao corrigir")
+    cliente, itens_resolvidos = await _validar_pedido(session, contexto.empresa_id, dados)
+
+    emissao.cliente_id = cliente.id if cliente else None
+    emissao.natureza_operacao = dados.natureza_operacao.strip().upper()
+    emissao.indicador_presenca = dados.indicador_presenca
+    emissao.modalidade_frete = dados.modalidade_frete
+    emissao.forma_pagamento = dados.forma_pagamento
+    emissao.informacoes_complementares = (dados.informacoes_complementares or "").strip() or None
+    for antigo in (await session.execute(
+        select(ItemEmissaoNfe).where(ItemEmissaoNfe.emissao_nfe_id == emissao.id)
+    )).scalars().all():
+        await session.delete(antigo)
+    await session.flush()
+    ids_itens = sorted(uuid.uuid4() for _ in itens_resolvidos)
+    for id_item, item in zip(ids_itens, itens_resolvidos):
+        session.add(ItemEmissaoNfe(id=id_item, emissao_nfe_id=emissao.id, **item))
+    _voltar_para_fila(emissao)
+    await session.commit()
+    await session.refresh(emissao)
+    return (await _serializar(session, [emissao]))[0]
+
+
+@router.post("/{emissao_id}/reenviar", response_model=EmissaoNfeOut)
+async def reenviar_emissao_nfe(
+    emissao_id: uuid.UUID,
+    contexto: ContextoAutenticado = Depends(get_empresa_ativa),
+    session: AsyncSession = Depends(get_db),
+) -> EmissaoNfeOut:
+    """Recoloca na fila agora, sem esperar a proxima tentativa automatica
+    (ex.: o cadastro foi corrigido -- o worker remonta com o cadastro atual)."""
+    emissao = await _travar_rejeitada(session, emissao_id, contexto.empresa_id)
+    _voltar_para_fila(emissao)
+    await session.commit()
+    await session.refresh(emissao)
+    return (await _serializar(session, [emissao]))[0]
