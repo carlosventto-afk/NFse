@@ -874,6 +874,22 @@ async def processar_uma_pendente_nfe(session: AsyncSession, settings: Settings |
             # todas as empresas atras dela.
             await _marcar_rejeitada(session, emissao, "CERTIFICADO_OU_DADOS", _detalhe_certificado(exc))
             return True
+        except Exception as exc:
+            # Erro que ninguem previu (bug, tipo novo de excecao do lxml/
+            # decimal...). Mesma garantia do bloco acima: nada desta tentativa
+            # foi enviado, entao recusar e seguro -- e o motivo aparece na
+            # tela em vez da nota ficar "Em processamento" para sempre.
+            emissao_id = emissao.id
+            logger.exception("erro inesperado ao montar a NF-e %s", emissao_id)
+            # A sessao pode ter ficado numa transacao quebrada (erro de banco);
+            # recomeca limpa e retrava a linha antes de gravar a recusa.
+            await session.rollback()
+            emissao = await session.get(EmissaoNfe, emissao_id, with_for_update=True)
+            await _marcar_rejeitada(
+                session, emissao, "ERRO_INTERNO",
+                f"erro inesperado ao montar a nota ({type(exc).__name__}: {exc})",
+            )
+            return True
 
         if ja_submetida and chave != emissao.chave_acesso:
             # Nunca deveria acontecer: a chave so depende de criado_em, CNPJ,
@@ -1080,41 +1096,34 @@ async def processar_um_cancelamento_pendente_nfe(session: AsyncSession, settings
     return True
 
 
+async def _passo(session_factory: async_sessionmaker, nome: str, funcao) -> bool:
+    """Roda UMA fila do worker isolada: erro numa fila (banco caiu, bug novo)
+    e registrado e nao impede as filas seguintes desta volta."""
+    try:
+        async with session_factory() as session:
+            return await funcao(session)
+    except Exception:
+        logger.exception("falha inesperada na fila %s; o loop continua", nome)
+        return False
+
+
 async def loop_worker(session_factory: async_sessionmaker, intervalo_segundos: float = 5.0) -> None:
     while True:
-        try:
-            async with session_factory() as session:
-                processou_reemissao_automatica = await processar_reemissao_automatica_pendente(session)
-            async with session_factory() as session:
-                processou_emissao = await processar_uma_pendente(session)
-            async with session_factory() as session:
-                processou_cancelamento = await processar_um_cancelamento_pendente(session)
-            async with session_factory() as session:
-                processou_confirmacao_spedy = await processar_uma_aguardando_confirmacao_spedy(session)
-            async with session_factory() as session:
-                processou_confirmacao_cancel_spedy = await processar_um_cancelamento_aguardando_confirmacao_spedy(session)
-            async with session_factory() as session:
-                processou_reemissao_automatica_nfe = await processar_reemissao_automatica_pendente_nfe(session)
-            async with session_factory() as session:
-                processou_emissao_nfe = await processar_uma_pendente_nfe(session)
-            async with session_factory() as session:
-                processou_cancelamento_nfe = await processar_um_cancelamento_pendente_nfe(session)
-        except Exception:
-            # Supervisao do loop, de proposito abrangente: o tratamento fino
-            # (por tipo de erro, por linha) mora dentro de
-            # processar_uma_pendente/processar_um_cancelamento_pendente. Aqui
-            # o unico objetivo e garantir que NENHUMA excecao inesperada —
-            # banco reiniciado, conexao derrubada, bug novo — mate o processo
-            # e pare a emissao/cancelamento de todas as empresas.
-            logger.exception("falha inesperada ao processar fila pendente; o loop continua")
-            processou_reemissao_automatica = False
-            processou_emissao = False
-            processou_cancelamento = False
-            processou_confirmacao_spedy = False
-            processou_confirmacao_cancel_spedy = False
-            processou_reemissao_automatica_nfe = False
-            processou_emissao_nfe = False
-            processou_cancelamento_nfe = False
+        # Os nomes sao lidos do modulo a cada volta (nao capturados) para os
+        # testes poderem substituir as funcoes.
+        processou_reemissao_automatica = await _passo(
+            session_factory, "reemissao NFS-e", processar_reemissao_automatica_pendente)
+        processou_emissao = await _passo(session_factory, "emissao NFS-e", processar_uma_pendente)
+        processou_cancelamento = await _passo(session_factory, "cancelamento NFS-e", processar_um_cancelamento_pendente)
+        processou_confirmacao_spedy = await _passo(
+            session_factory, "confirmacao Spedy", processar_uma_aguardando_confirmacao_spedy)
+        processou_confirmacao_cancel_spedy = await _passo(
+            session_factory, "confirmacao cancelamento Spedy", processar_um_cancelamento_aguardando_confirmacao_spedy)
+        processou_reemissao_automatica_nfe = await _passo(
+            session_factory, "reemissao NF-e", processar_reemissao_automatica_pendente_nfe)
+        processou_emissao_nfe = await _passo(session_factory, "emissao NF-e", processar_uma_pendente_nfe)
+        processou_cancelamento_nfe = await _passo(
+            session_factory, "cancelamento NF-e", processar_um_cancelamento_pendente_nfe)
         processou_algo = any([
             processou_reemissao_automatica, processou_emissao, processou_cancelamento,
             processou_confirmacao_spedy, processou_confirmacao_cancel_spedy,

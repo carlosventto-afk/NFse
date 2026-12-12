@@ -727,3 +727,74 @@ async def test_retentativa_com_certificado_ilegivel_nao_consulta_nem_reenvia(moc
     await db_session.refresh(emissao)
     assert emissao.status == StatusEmissao.rejeitada
     assert emissao.xml_nfe == _XML_ANTERIOR
+
+
+@patch("app.worker.SefazClient")
+async def test_erro_inesperado_na_montagem_rejeita_com_o_motivo_sem_travar_a_fila(
+    mock_client_cls, db_session, monkeypatch,
+):
+    # Erro de um tipo que o worker nao previa (ex.: decimal.InvalidOperation,
+    # erro do lxml): antes escapava pro loop_worker, a linha voltava a
+    # pendente no rollback e ficava "Em processamento" para sempre, na frente
+    # da fila. Nada foi enviado ainda, entao recusar a linha e seguro.
+    async def _quebra(*args, **kwargs):
+        raise ZeroDivisionError("divisao por zero no calculo do item")
+
+    monkeypatch.setattr(worker, "_montar_e_assinar_nfe", _quebra)
+    mock_client_cls.return_value.autorizar = AsyncMock()
+    emissao = await _criar_emissao_nfe_pendente(db_session)
+
+    assert await processar_uma_pendente_nfe(db_session, get_settings()) is True
+
+    mock_client_cls.return_value.autorizar.assert_not_called()
+    await db_session.refresh(emissao)
+    assert emissao.status == StatusEmissao.rejeitada
+    erro = json.loads(emissao.erros)[0]
+    assert erro["codigo"] == "ERRO_INTERNO"
+    assert "ZeroDivisionError" in erro["titulo"]
+    assert "divisao por zero no calculo do item" in erro["titulo"]
+
+
+async def test_loop_worker_erro_numa_fila_nao_impede_as_outras(monkeypatch):
+    chamadas: list[str] = []
+
+    class _FabricaFalsa:
+        def __call__(self):
+            return self
+
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *args):
+            return False
+
+    async def _nada(session, settings=None):
+        return False
+
+    async def _spedy_quebrada(session, settings=None):
+        chamadas.append("spedy")
+        if chamadas.count("spedy") > 1:
+            raise asyncio.CancelledError  # trava antiga: nunca chegou na NF-e
+        raise RuntimeError("fila da Spedy quebrada")
+
+    async def _pendente_nfe(session, settings=None):
+        chamadas.append("pendente_nfe")
+        raise asyncio.CancelledError  # so pra sair do while True
+
+    async def _sleep(segundos):
+        pass
+
+    for nome in (
+        "processar_reemissao_automatica_pendente", "processar_uma_pendente",
+        "processar_um_cancelamento_pendente", "processar_um_cancelamento_aguardando_confirmacao_spedy",
+        "processar_reemissao_automatica_pendente_nfe", "processar_um_cancelamento_pendente_nfe",
+    ):
+        monkeypatch.setattr(worker, nome, _nada)
+    monkeypatch.setattr(worker, "processar_uma_aguardando_confirmacao_spedy", _spedy_quebrada)
+    monkeypatch.setattr(worker, "processar_uma_pendente_nfe", _pendente_nfe)
+    monkeypatch.setattr(worker.asyncio, "sleep", _sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        await worker.loop_worker(_FabricaFalsa(), intervalo_segundos=99)
+
+    assert chamadas == ["spedy", "pendente_nfe"]
