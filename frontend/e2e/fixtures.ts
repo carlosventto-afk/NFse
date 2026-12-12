@@ -214,6 +214,7 @@ export const EMISSOES_NFE = [
   ["pendente", 88, "c1"],
   ["cancelada", 84, "c2"],
   ["erro_cancelamento", 83, "c3"],
+  ["rejeitada", 82, "c3"],
 ].map(([status, numero, cliente], i) => ({
   id: `n${i}`,
   modelo: i === 1 ? 65 : 55,
@@ -223,10 +224,12 @@ export const EMISSOES_NFE = [
   numero,
   chave_acesso: ["autorizada", "cancelada", "erro_cancelamento"].includes(status as string)
     ? "15261112345678000199550010000000871000000871" : null,
-  protocolo_autorizacao: ["autorizada", "cancelada", "erro_cancelamento"].includes(status as string)
+  // n6 = uso denegado: rejeitada COM protocolo -- nao pode ser corrigida.
+  protocolo_autorizacao: ["autorizada", "cancelada", "erro_cancelamento"].includes(status as string) || i === 6
     ? "115260000123456" : null,
   erros: status === "rejeitada"
-    ? "Rejeicao 778: Informado NCM inexistente"
+    ? (i === 6 ? '[{"codigo": "301", "titulo": "Uso Denegado: Irregularidade fiscal do emitente"}]'
+      : '[{"codigo": "778", "titulo": "Informado NCM inexistente"}]')
     : status === "erro_cancelamento" ? "Rejeicao 501: Prazo de cancelamento superior ao previsto na Legislacao" : null,
   tentativas_reemissao: 0,
   proxima_tentativa_em: null,

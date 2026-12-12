@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PackagePlus, Receipt, RefreshCw } from "lucide-react";
-import { cancelarEmissaoNfe, listarEmissoesNfe, urlPdfNfe, urlXmlCancelamentoNfe, urlXmlNfe } from "../api/emissoesNfe";
+import { cancelarEmissaoNfe, listarEmissoesNfe, reenviarEmissaoNfe, urlPdfNfe, urlXmlCancelamentoNfe, urlXmlNfe } from "../api/emissoesNfe";
+import { textoErros } from "../lib/erros";
 import { listarClientes } from "../api/clientes";
 import { excluirRascunhoNfe, listarRascunhosNfe } from "../api/rascunhosNfe";
 import { useAuth } from "../context/AuthContext";
@@ -115,6 +116,16 @@ export default function NotasNfePage({ modelo, abasDocumento }: { modelo: 55 | 6
       await carregar();
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível cancelar a nota");
+    }
+  }
+
+  async function reenviar(id: string) {
+    setErro(null);
+    try {
+      await reenviarEmissaoNfe(id);
+      await carregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível reenviar a nota");
     }
   }
 
@@ -261,7 +272,7 @@ export default function NotasNfePage({ modelo, abasDocumento }: { modelo: 55 | 6
                       {emissao.chave_acesso ? `${emissao.chave_acesso.slice(0, 4)}…${emissao.chave_acesso.slice(-6)}` : "—"}
                     </td>
                     <td>
-                      {emissao.erros ? <span className="erro-texto" title={emissao.erros}>{emissao.erros}</span> : <span className="sem-erro">—</span>}
+                      {emissao.erros ? <span className="erro-texto" title={textoErros(emissao.erros)}>{textoErros(emissao.erros)}</span> : <span className="sem-erro">—</span>}
                     </td>
                     <td className="col-acoes">
                       <div className="celula-acoes">
@@ -283,7 +294,23 @@ export default function NotasNfePage({ modelo, abasDocumento }: { modelo: 55 | 6
                             />
                           </>
                         )}
-                        {emissao.status === "rejeitada" && (
+                        {emissao.status === "rejeitada" && !emissao.protocolo_autorizacao && (
+                          <>
+                            <Link
+                              className="botao-secundario"
+                              to={`${emissao.modelo === 65 ? "/emitir-nfce" : "/emitir-nfe"}?nota=${emissao.id}`}
+                            >
+                              Corrigir
+                            </Link>
+                            <MenuAcoes
+                              itens={[
+                                { rotulo: "Reenviar agora", onClick: () => reenviar(emissao.id) },
+                                ...(emissao.chave_acesso ? [{ rotulo: "Baixar XML", onClick: () => baixar(urlXmlNfe(emissao.id), `${prefixoArquivo(emissao)}_${emissao.serie}_${emissao.numero}.xml`) }] : []),
+                              ]}
+                            />
+                          </>
+                        )}
+                        {emissao.status === "rejeitada" && emissao.protocolo_autorizacao && (
                           <button className="secundario" onClick={() => baixar(urlXmlNfe(emissao.id), `${prefixoArquivo(emissao)}_${emissao.serie}_${emissao.numero}.xml`)}>
                             XML
                           </button>

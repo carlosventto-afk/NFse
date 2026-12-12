@@ -14,6 +14,7 @@ import Modal from "../components/Modal";
 import { CLASSES_PILULA, ROTULOS_STATUS } from "../lib/status";
 import { formatarData, formatarMoeda, plural } from "../lib/formato";
 import { useAuth } from "../context/AuthContext";
+import { textoErros } from "../lib/erros";
 
 // Abas de filtro acima da grade (os "filtros salvos" do Acumatica). Cada
 // aba agrupa os status que pedem a mesma reacao de quem opera.
@@ -379,7 +380,7 @@ export default function EmissoesPage({ abasDocumento }: { abasDocumento?: ReactN
                     <td className="col-secundaria">{emissao.origem === "csv" ? "Planilha" : emissao.origem === "manual" ? "Avulsa" : emissao.origem}</td>
                     <td>
                       {emissao.erros ? (
-                        <span className="erro-texto" title={emissao.erros}>{emissao.erros}</span>
+                        <span className="erro-texto" title={textoErros(emissao.erros)}>{textoErros(emissao.erros)}</span>
                       ) : (
                         <span className="sem-erro">—</span>
                       )}

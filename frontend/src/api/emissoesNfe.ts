@@ -32,8 +32,25 @@ export function listarEmissoesNfe(): Promise<EmissaoNfe[]> {
   return apiFetch<EmissaoNfe[]>("/api/emissoes-nfe");
 }
 
+export function obterEmissaoNfe(id: string): Promise<EmissaoNfe> {
+  return apiFetch<EmissaoNfe>(`/api/emissoes-nfe/${id}`);
+}
+
+export function reenviarEmissaoNfe(id: string): Promise<EmissaoNfe> {
+  return apiFetchJson<EmissaoNfe>(`/api/emissoes-nfe/${id}/reenviar`, "POST", {});
+}
+
+/** Corrige uma nota rejeitada: mesma serie/numero, volta para a fila. */
+export function corrigirEmissaoNfe(id: string, dados: DadosEmissaoNfe): Promise<EmissaoNfe> {
+  return apiFetchJson<EmissaoNfe>(`/api/emissoes-nfe/${id}`, "PUT", corpoEmissao(dados));
+}
+
 export function criarEmissaoNfe(dados: DadosEmissaoNfe): Promise<EmissaoNfe> {
-  return apiFetchJson<EmissaoNfe>("/api/emissoes-nfe", "POST", {
+  return apiFetchJson<EmissaoNfe>("/api/emissoes-nfe", "POST", corpoEmissao(dados));
+}
+
+function corpoEmissao(dados: DadosEmissaoNfe) {
+  return {
     modelo: dados.modelo,
     cliente_id: dados.cliente_id,
     itens: dados.itens.map((item) => ({
@@ -49,7 +66,7 @@ export function criarEmissaoNfe(dados: DadosEmissaoNfe): Promise<EmissaoNfe> {
     forma_pagamento: dados.forma_pagamento,
     informacoes_complementares: dados.informacoes_complementares.trim() || null,
     rascunho_id: dados.rascunho_id ?? null,
-  });
+  };
 }
 
 export function testarConexaoSefaz(modelo: 55 | 65 = 55): Promise<StatusSefaz> {

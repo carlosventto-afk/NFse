@@ -1149,3 +1149,20 @@ a.aba { display: inline-flex; align-items: center; text-decoration: none; }
 /* abas de documento da Gestao de notas: acima da grade, mais fortes que os filtros de situacao */
 .abas-documento { margin: 0 0 1rem; }
 .abas-documento .aba { font-size: 15px; padding: 0 1.1rem; }
+
+/* <Link> com cara de button.secundario (acoes de linha que navegam) */
+a.botao-secundario {
+  height: 34px;
+  padding: 0 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--linha-forte);
+  border-radius: var(--raio-controle);
+  background: var(--papel);
+  color: var(--grafite);
+  font-weight: 500;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+a.botao-secundario:hover { background: var(--papel-alt); border-color: var(--ardosia); }

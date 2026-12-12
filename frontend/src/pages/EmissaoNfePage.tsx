@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, FileClock, Plus, TriangleAlert } from "lucide-react";
 import CabecalhoPagina from "../components/CabecalhoPagina";
 import { formatarMoeda } from "../lib/formato";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { listarClientes } from "../api/clientes";
-import { criarEmissaoNfe } from "../api/emissoesNfe";
+import { corrigirEmissaoNfe, criarEmissaoNfe, obterEmissaoNfe } from "../api/emissoesNfe";
 import type { DadosItemNfe } from "../api/emissoesNfe";
 import { listarProdutos } from "../api/produtos";
 import { obterEmpresaAtiva } from "../api/empresas";
-import type { Cliente, DadosFormNfe, Produto } from "../api/types";
+import type { Cliente, DadosFormNfe, EmissaoNfe, Produto } from "../api/types";
+import { textoErros } from "../lib/erros";
 import { useAuth } from "../context/AuthContext";
 import { useRascunhoNfe } from "../hooks/useRascunhoNfe";
 import { chaveRascunho, formularioVazio, lerLocal, type CopiaLocal } from "../lib/rascunhoLocal";
@@ -48,6 +49,33 @@ interface Props {
   modelo: 55 | 65;
 }
 
+/** Dados da nota rejeitada no formato do formulario. O preco vai como
+ * override: e o preco congelado na criacao da nota. */
+function dadosDaNota(nota: EmissaoNfe): DadosFormNfe {
+  // "8.9000" -> "8.90"; casas alem de 2 so quando existem ("1.2345").
+  const decimal = (v: string | null) => {
+    if (v === null) return null;
+    const texto = String(Number(v));
+    const casas = texto.split(".")[1]?.length ?? 0;
+    return casas >= 2 ? texto : Number(v).toFixed(2);
+  };
+  return {
+    cliente_id: nota.cliente_id,
+    itens: nota.itens.map((item) => ({
+      produto_id: item.produto_id,
+      quantidade: String(Number(item.quantidade)),
+      valor_unitario_override: decimal(item.valor_unitario),
+      cfop_override: item.cfop,
+      aliquota_interna_destino: decimal(item.aliquota_interna_destino),
+    })),
+    natureza_operacao: nota.natureza_operacao,
+    indicador_presenca: nota.indicador_presenca,
+    modalidade_frete: nota.modalidade_frete,
+    forma_pagamento: nota.forma_pagamento,
+    informacoes_complementares: nota.informacoes_complementares ?? "",
+  };
+}
+
 export default function EmissaoNfePage({ modelo }: Props) {
   const nfce = modelo === 65;
   const nomeNota = nfce ? "NFC-e" : "NF-e";
@@ -73,7 +101,12 @@ export default function EmissaoNfePage({ modelo }: Props) {
   // Rascunho: copia local automatica + "Salvar rascunho" no servidor.
   const { payload } = useAuth();
   const [parametros, setParametros] = useSearchParams();
-  const rascunhoInicial = parametros.get("rascunho");
+  // ?nota=<id>: corrigir uma nota rejeitada (mesma serie/numero). Nesse
+  // modo nao ha rascunho: a nota ja existe no servidor.
+  const notaId = parametros.get("nota");
+  const [notaCorrigida, setNotaCorrigida] = useState<EmissaoNfe | null>(null);
+  const navegar = useNavigate();
+  const rascunhoInicial = notaId ? null : parametros.get("rascunho");
   const rascunho = useRascunhoNfe(modelo, rascunhoInicial);
   // So registra alteracoes depois de decidir o que abrir (copia local,
   // rascunho do servidor ou nota em branco) -- senao o formulario vazio
@@ -112,6 +145,19 @@ export default function EmissaoNfePage({ modelo }: Props) {
   }
 
   useEffect(() => {
+    if (notaId) {
+      obterEmissaoNfe(notaId)
+        .then((nota) => {
+          setNotaCorrigida(nota);
+          if (nota.status !== "rejeitada" || nota.protocolo_autorizacao) {
+            setErro("Esta nota não pode mais ser corrigida: só notas rejeitadas (sem uso denegado) podem ser reenviadas.");
+          }
+          aplicarDados(dadosDaNota(nota));
+        })
+        .catch(() => setErro("Não foi possível abrir a nota para correção."))
+        .finally(() => setPronto(true));
+      return;
+    }
     if (rascunhoInicial) {
       rascunho.carregar()
         .then((carga) => {
@@ -191,7 +237,7 @@ export default function EmissaoNfePage({ modelo }: Props) {
   const resumoRascunho = `${nomeNota} · ${quantidadeItens} ${quantidadeItens === 1 ? "item" : "itens"} · ${formatarMoeda(total)}`;
 
   useEffect(() => {
-    if (!pronto) return;
+    if (!pronto || notaId) return;
     if (ignorarProximoRegistro.current) {
       ignorarProximoRegistro.current = false;
       return;
@@ -261,6 +307,17 @@ export default function EmissaoNfePage({ modelo }: Props) {
     setErro(null);
     setSucesso(null);
     setEnviando(true);
+    if (notaId) {
+      try {
+        await corrigirEmissaoNfe(notaId, { modelo, ...dadosDoFormulario() });
+        navegar(`/notas?documento=${nfce ? "nfce" : "nfe"}`);
+      } catch (e) {
+        setErro(e instanceof Error ? e.message : "Não foi possível reenviar a nota");
+      } finally {
+        setEnviando(false);
+      }
+      return;
+    }
     // Nenhuma gravacao atrasada pode recriar o rascunho depois da emissao.
     rascunho.encerrar();
     try {
@@ -286,13 +343,20 @@ export default function EmissaoNfePage({ modelo }: Props) {
   return (
     <div className="pagina-emissao">
       <CabecalhoPagina
-        titulo={`Emitir ${nomeNota}`}
+        titulo={notaId
+          ? `Corrigir ${nomeNota}${notaCorrigida ? ` ${notaCorrigida.serie}/${notaCorrigida.numero}` : ""}`
+          : `Emitir ${nomeNota}`}
         acoes={ambienteModelo && (
           ambienteModelo === "producao"
             ? <span className="selo-emissao" title={`${nomeNota} emitida aqui tem valor fiscal`}>Produção</span>
             : <span className="selo-emissao homologacao" title={`Ambiente de testes da ${nomeNota}`}>Homologação — sem valor fiscal</span>
         )}
-        descricao={nfce
+        descricao={notaId
+          ? <>
+              Corrija os dados e reenvie: a nota mantém a série e o número.
+              {notaCorrigida?.erros && <> Motivo da rejeição: <strong>{textoErros(notaCorrigida.erros)}</strong>.</>}
+            </>
+          : nfce
           ? <>Cupom fiscal eletrônico (modelo 65) para venda ao consumidor final, dentro do estado. Acompanhe em <Link to="/notas?documento=nfce">Gestão de notas</Link>.</>
           : <>Nota fiscal de mercadorias (modelo 55). A nota entra na fila normal de emissão; acompanhe em <Link to="/notas?documento=nfe">Gestão de notas</Link>.</>}
       />
@@ -517,15 +581,17 @@ export default function EmissaoNfePage({ modelo }: Props) {
 
       <div className="barra-salvar">
         <button type="button" disabled={enviando || produtos.length === 0} onClick={enviar}>
-          {enviando ? "Emitindo…" : `Emitir ${nomeNota}`}
+          {notaId
+            ? (enviando ? "Reenviando…" : `Reenviar ${nomeNota}`)
+            : (enviando ? "Emitindo…" : `Emitir ${nomeNota}`)}
         </button>
-        <button
+        {!notaId && <button
           type="button" className="secundario"
           disabled={salvandoRascunho || !pronto || rascunho.estado === "sumiu"}
           onClick={() => salvarRascunho()}
         >
           {salvandoRascunho ? "Salvando…" : "Salvar rascunho"}
-        </button>
+        </button>}
         {rascunho.estado === "salvo" && rascunho.salvoEm && (
           <span className="ajuda">Rascunho salvo às {hora(rascunho.salvoEm)}</span>
         )}

@@ -36,6 +36,14 @@ async function mockarApi(page: Page) {
       return json(route, status ? fx.EMISSOES.filter((e) => e.status === status) : fx.EMISSOES);
     }
     if (caminho === "/api/emissoes-nfe") return json(route, fx.EMISSOES_NFE);
+    const notaNfe = fx.EMISSOES_NFE.find((e) => caminho.startsWith(`/api/emissoes-nfe/${e.id}`));
+    if (notaNfe && caminho === `/api/emissoes-nfe/${notaNfe.id}` && metodo === "GET") return json(route, notaNfe);
+    if (notaNfe && caminho === `/api/emissoes-nfe/${notaNfe.id}` && metodo === "PUT") {
+      return json(route, { ...notaNfe, status: "pendente", erros: null });
+    }
+    if (notaNfe && caminho === `/api/emissoes-nfe/${notaNfe.id}/reenviar` && metodo === "POST") {
+      return json(route, { ...notaNfe, status: "pendente", erros: null });
+    }
     if (caminho === "/api/rascunhos-nfe" && metodo === "GET") {
       const modelo = url.searchParams.get("modelo");
       const lista = fx.RASCUNHOS_NFE.filter((r) => !modelo || String(r.modelo) === modelo);
@@ -429,7 +437,7 @@ test("gestao de notas separa NFS-e, NF-e e NFC-e", async ({ page }) => {
   await abasDocumento(page).getByRole("tab", { name: "NF-e", exact: true }).click();
   await expect(page).toHaveURL(/documento=nfe$/);
   await expect(page.getByRole("main").getByRole("link", { name: "Emitir NF-e" })).toBeVisible();
-  await expect(page.locator("tbody tr")).toHaveCount(5);
+  await expect(page.locator("tbody tr")).toHaveCount(6);
   await abasDocumento(page).getByRole("tab", { name: "NFC-e" }).click();
   await expect(page).toHaveURL(/documento=nfce$/);
   await expect(page.getByRole("main").getByRole("link", { name: "Emitir NFC-e" })).toBeVisible();
@@ -563,4 +571,60 @@ test("token antigo sem email busca o email na api", async ({ page }) => {
   await page.goto("/painel");
   await expect(page.getByRole("banner").getByRole("button", { name: /antigo@exemplo\.com/ })).toBeVisible();
   await expect(page.getByRole("banner")).not.toContainText(fx.USUARIO_ID);
+});
+
+// --- Corrigir e reenviar NF-e/NFC-e rejeitada ------------------------------
+
+test("motivo da rejeicao aparece legivel", async ({ page }) => {
+  await logado(page);
+  await page.goto("/notas?documento=nfe");
+  await expect(page.getByText("778: Informado NCM inexistente")).toBeVisible();
+  await expect(page.locator("tbody")).not.toContainText('"codigo"');
+  // texto livre (nao JSON) continua aparecendo como veio
+  await expect(page.getByText(/Rejeicao 501: Prazo de cancelamento/)).toBeVisible();
+});
+
+test("corrigir nota rejeitada abre preenchida e envia PUT", async ({ page }) => {
+  await logado(page);
+  let corpo: { itens: Array<{ quantidade: number }>; modelo: number } | null = null;
+  await page.route("**/api/emissoes-nfe/n2", (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    corpo = route.request().postDataJSON();
+    return json(route, { ...fx.EMISSOES_NFE[2], status: "pendente", erros: null });
+  });
+  await page.goto("/notas?documento=nfe");
+  await page.getByRole("row", { name: /1\/85/ }).getByRole("link", { name: "Corrigir" }).click();
+  await expect(page).toHaveURL(/\/emitir-nfe\?nota=n2$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Corrigir NF-e 1/85" })).toBeVisible();
+  await expect(page.locator('[id^="qtd-"]').first()).toHaveValue("10");
+  await expect(page.getByRole("textbox", { name: /valor unitário/i }).first()).toHaveValue("8.90");
+  await expect(page.getByRole("button", { name: /salvar rascunho/i })).toHaveCount(0);
+  await capturar(page, "corrigir-nfe");
+  await page.locator('[id^="qtd-"]').first().fill("12");
+  await page.getByRole("button", { name: "Reenviar NF-e" }).click();
+  await expect(page).toHaveURL(/\/notas\?documento=nfe$/);
+  expect(corpo!.itens[0].quantidade).toBe(12);
+  expect(corpo!.modelo).toBe(55);
+});
+
+test("reenviar agora chama a api", async ({ page }) => {
+  await logado(page);
+  let reenviou = false;
+  await page.route("**/api/emissoes-nfe/n2/reenviar", (route) => {
+    reenviou = true;
+    return json(route, { ...fx.EMISSOES_NFE[2], status: "pendente", erros: null });
+  });
+  await page.goto("/notas?documento=nfe");
+  await page.getByRole("row", { name: /1\/85/ }).getByRole("button", { name: "Ações" }).click();
+  await page.getByRole("menuitem", { name: "Reenviar agora" }).click();
+  await expect.poll(() => reenviou).toBe(true);
+});
+
+test("nota denegada nao oferece corrigir", async ({ page }) => {
+  await logado(page);
+  await page.goto("/notas?documento=nfe");
+  const linha = page.getByRole("row", { name: /1\/82/ });
+  await expect(linha.getByText(/301: Uso Denegado/)).toBeVisible();
+  await expect(linha.getByRole("link", { name: "Corrigir" })).toHaveCount(0);
+  await expect(linha.getByRole("button", { name: "Ações" })).toHaveCount(0);
 });
