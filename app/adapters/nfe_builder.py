@@ -77,6 +77,11 @@ def _endereco(dono: str, registro: Empresa | Cliente, telefone: str | None) -> E
     local = "nas configurações da empresa" if dono == "emitente" else f"no cadastro do cliente '{registro.nome}'"
     if faltando:
         raise ValueError(f"endereço do {dono} incompleto: falta {', '.join(faltando)} -- preencha {local}")
+    cep = "".join(c for c in (registro.cep or "") if c.isdigit())
+    if registro.cep and len(cep) != 8:
+        # Sem isto a nota so falha no schema, com mensagem tecnica.
+        papel = "destinatário" if dono != "emitente" else dono
+        raise ValueError(f"CEP do {papel} deve ter 8 dígitos (está '{registro.cep}') -- corrija {local}")
     achado = municipio(registro.municipio_ibge)
     if achado is None:
         raise ValueError(
@@ -92,7 +97,7 @@ def _endereco(dono: str, registro: Empresa | Cliente, telefone: str | None) -> E
     return EnderecoNfe(
         logradouro=registro.logradouro, numero=registro.numero, bairro=registro.bairro,
         complemento=registro.complemento, codigo_municipio=registro.municipio_ibge,
-        nome_municipio=nome_municipio, uf=uf_municipio, cep=registro.cep, telefone=telefone,
+        nome_municipio=nome_municipio, uf=uf_municipio, cep=cep or None, telefone=telefone,
     )
 
 

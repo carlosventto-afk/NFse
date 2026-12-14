@@ -17,7 +17,7 @@ from app.db import get_db
 from app.models import AmbienteEnum, Emissao, EmissaoNfe, Empresa, PapelUsuario, Usuario, UsuarioEmpresa
 from app.schemas import (
     EmpresaAtivaOut, EmpresaDetalheOut, EmpresaResumoOut, NumeracaoIn, NumeracaoNfeIn, NumeracaoNfeOut, NumeracaoOut,
-    VincularUsuarioIn,
+    VincularUsuarioIn, normalizar_cep,
 )
 from app.security import (
     ContextoAutenticado, exigir_admin_empresa, exigir_admin_plataforma, get_contexto_autenticado,
@@ -373,7 +373,10 @@ async def editar_minha_empresa(
     if bairro is not None:
         empresa.bairro = bairro.strip() or None
     if cep is not None:
-        empresa.cep = cep.strip() or None
+        try:
+            empresa.cep = normalizar_cep(cep)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
     # Dados fiscais da NF-e: mesma regra (a tela atual de "Editar empresa"
     # ainda nao conhece esses campos -- salvar por ela nao pode apaga-los).
     if uf is not None:

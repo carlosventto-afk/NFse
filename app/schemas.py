@@ -130,6 +130,16 @@ class UsuarioOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+def normalizar_cep(valor: str | None) -> str | None:
+    """CEP so com digitos; vazio vira None. A NF-e exige exatamente 8."""
+    if valor is None or not valor.strip():
+        return None
+    digitos = "".join(c for c in valor if c.isdigit())
+    if len(digitos) != 8:
+        raise ValueError(f"CEP deve ter 8 digitos (recebido: '{valor.strip()}')")
+    return digitos
+
+
 class ClienteCriarIn(BaseModel):
     cpf_cnpj: str | None = Field(default=None, max_length=14)
     nome: str = Field(max_length=TAMANHO_NOME)
@@ -143,7 +153,12 @@ class ClienteCriarIn(BaseModel):
     bairro: str | None = Field(default=None, max_length=100)
     municipio_ibge: str | None = Field(default=None, max_length=7)
     uf: str | None = Field(default=None, max_length=2)
-    cep: str | None = Field(default=None, max_length=8)
+    cep: str | None = Field(default=None, max_length=9)
+
+    @field_validator("cep")
+    @classmethod
+    def cep_valido(cls, v: str | None) -> str | None:
+        return normalizar_cep(v)
 
     @field_validator("cpf_cnpj")
     @classmethod
