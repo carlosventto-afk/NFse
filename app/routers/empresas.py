@@ -15,6 +15,7 @@ from app.adapters.spedy_provisionamento import chave_mestre_spedy, montar_dados_
 from app.adapters.spedy_client import SpedyClient, SpedyError
 from app.db import get_db
 from app.models import AmbienteEnum, Emissao, EmissaoNfe, Empresa, PapelUsuario, Usuario, UsuarioEmpresa
+from app.municipios import municipio
 from app.schemas import (
     EmpresaAtivaOut, EmpresaDetalheOut, EmpresaResumoOut, NumeracaoIn, NumeracaoNfeIn, NumeracaoNfeOut, NumeracaoOut,
     VincularUsuarioIn, normalizar_cep,
@@ -381,6 +382,12 @@ async def editar_minha_empresa(
     # ainda nao conhece esses campos -- salvar por ela nao pode apaga-los).
     if uf is not None:
         empresa.uf = uf_normalizada
+    # Sem UF (empresa criada pela tela de cadastro, que so manda o municipio):
+    # usa a do municipio -- sem ela a NF-e/NFC-e nao sai.
+    if not empresa.uf:
+        achado = municipio(empresa.municipio_ibge)
+        if achado is not None:
+            empresa.uf = achado[1]
     if crt is not None:
         empresa.crt = crt
     if inscricao_estadual is not None:

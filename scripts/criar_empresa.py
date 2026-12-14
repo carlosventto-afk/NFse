@@ -25,6 +25,7 @@ from app.crypto import cifrar, hash_senha
 from app.db import SessionLocal
 from app.models import AmbienteEnum, Empresa, PapelUsuario, Plano, Usuario, UsuarioEmpresa
 from nfse_core import CertificateError, conferir_titularidade, inspecionar
+from app.municipios import municipio
 
 
 async def criar_empresa(
@@ -85,6 +86,8 @@ async def criar_empresa(
         cnpj=cnpj,
         inscricao_municipal=inscricao_municipal,
         municipio_ibge=municipio_ibge,
+        # UF vem do municipio: sem ela a NF-e/NFC-e nao sai.
+        uf=(municipio(municipio_ibge) or (None, None))[1],
         local_prestacao_ibge=local_prestacao_ibge,
         op_simp_nac=op_simp_nac,
         regime_apuracao_sn=regime_apuracao_sn,

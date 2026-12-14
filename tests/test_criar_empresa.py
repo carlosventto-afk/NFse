@@ -161,3 +161,17 @@ async def test_criar_empresa_recusa_acima_do_limite_do_plano(db_session):
             webhook_token="token-super-secreto-2",
             titular_email="no-limite@teste.com",
         )
+
+
+@pytest.mark.asyncio
+async def test_criar_empresa_preenche_a_uf_pelo_municipio(db_session):
+    # A tela "Cadastrar empresa" so manda o municipio; sem UF a NF-e/NFC-e
+    # nao sai e o "Testar conexao" pede para preencher a UF.
+    await _titular_com_plano(db_session, limite_empresas=2, email="titular@empresa-teste.com")
+    empresa = await criar_empresa(
+        db_session, cnpj="12345678000199", inscricao_municipal="123456", municipio_ibge="1600303",
+        op_simp_nac=3, codigo_tributacao="140106", descricao_servico_padrao="Venda",
+        ambiente="homologacao", pfx_base64=_pfx_teste_base64(), senha_certificado="senha123",
+        webhook_token="token-super-secreto", titular_email="titular@empresa-teste.com",
+    )
+    assert empresa.uf == "AP"
