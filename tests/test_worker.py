@@ -502,6 +502,11 @@ async def test_processar_uma_pendente_consulta_dps_ja_submetida_em_vez_de_reenvi
     Reenviar as cegas faz a SEFIN rejeitar por DPS duplicada (E0202) e grava
     como rejeitada uma nota que foi autorizada — ver ARMADILHAS.md item 12."""
     emissao = await _empresa_e_emissao_pendente(db_session, dps_id="DPS" + "9" * 42)
+    ja_autorizada = (
+        b'<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse"><DPS><infDPS><verAplic>NFSeKit/1.0</verAplic>'
+        b"<dCompet>2026-08-01</dCompet><toma><CPF>98765432100</CPF></toma>"
+        b"<valores><vServPrest><vServ>49.90</vServ></vServPrest></valores></infDPS></DPS></NFSe>"
+    )
 
     monkeypatch.setattr(worker, "sign_dps", lambda xml, pfx, senha: b"<DPS assinada/>")
     chamadas = {"consultar": 0, "emitir": 0}
@@ -514,7 +519,7 @@ async def test_processar_uma_pendente_consulta_dps_ja_submetida_em_vez_de_reenvi
             chamadas["consultar"] += 1
             return {
                 "_http_status": 200, "chaveAcesso": "7" * 50,
-                "nfseXmlGZipB64": base64.b64encode(gzip.compress(b"<NFSe>ja autorizada</NFSe>")).decode(),
+                "nfseXmlGZipB64": base64.b64encode(gzip.compress(ja_autorizada)).decode(),
             }
 
         async def emitir_dps(self, xml_assinado: bytes) -> dict:
@@ -532,7 +537,7 @@ async def test_processar_uma_pendente_consulta_dps_ja_submetida_em_vez_de_reenvi
     await db_session.refresh(emissao)
     assert emissao.status == StatusEmissao.autorizada
     assert emissao.chave_acesso == "7" * 50
-    assert emissao.xml_nfse == b"<NFSe>ja autorizada</NFSe>"
+    assert emissao.xml_nfse == ja_autorizada
 
 
 @pytest.mark.asyncio

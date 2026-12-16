@@ -13,6 +13,7 @@ from app.adapters.nfe_builder import DadosOperacao, ItemPedido, montar_nfe_data
 from app.adapters.spedy_client import SpedyClient, SpedyError
 from app.adapters.spedy_payload import montar_payload_spedy
 from app.adapters.spedy_resposta import chave_acesso_de, interpretar_status_cancelamento, interpretar_status_emissao
+from app.conferencia_nfse import divergencias_da_nota
 from app.config import Settings, get_settings
 from app.crypto import decifrar
 from app.models import (
@@ -82,6 +83,24 @@ async def _marcar_rejeitada(session: AsyncSession, emissao: Emissao | EmissaoNfe
     emissao.status = StatusEmissao.rejeitada
     emissao.erros = json.dumps([{"codigo": codigo, "titulo": titulo}], ensure_ascii=False)
     _agendar_proxima_tentativa(emissao)
+    await session.commit()
+
+
+async def _marcar_numero_ja_usado(
+    session: AsyncSession, emissao: Emissao, chave: str, divergencias: list[str],
+) -> None:
+    """O numero desta emissao pertence a OUTRA nota na SEFIN. Sem nova tentativa
+    automatica: repetir com o mesmo numero daria sempre no mesmo lugar."""
+    emissao.status = StatusEmissao.rejeitada
+    emissao.erros = json.dumps([{
+        "codigo": "NUMERO_JA_USADO",
+        "titulo": (
+            f"O número {emissao.serie}/{emissao.numero} já foi usado por outra nota no governo "
+            f"({'; '.join(divergencias)}). Esta venda NÃO foi emitida. Use uma série só do sistema "
+            f"em Configurações, exclua esta nota e lance de novo. Chave da outra nota: {chave}"
+        ),
+    }], ensure_ascii=False)
+    emissao.proxima_tentativa_em = None
     await session.commit()
 
 
@@ -241,6 +260,7 @@ async def processar_uma_pendente(session: AsyncSession, settings: Settings | Non
         )
         try:
             bruta = None
+            xml_adotado = None
             if ja_submetida:
                 try:
                     previa = await cliente.consultar_dps(emissao.dps_id)
@@ -255,8 +275,35 @@ async def processar_uma_pendente(session: AsyncSession, settings: Settings | Non
                         f"ja virou nota: {exc}",
                     )
                     return True
-                if ler_resposta_emissao(previa).autorizada:
+                encontrada = ler_resposta_emissao(previa)
+                if encontrada.autorizada:
+                    # O dps_id so prova que o NUMERO foi usado, nao por quem:
+                    # o portal do governo pode emitir na mesma serie. Sem
+                    # conferir, a nota do portal virava "autorizada" aqui e a
+                    # venda ficava sem emitir (caso real, serie 70000).
+                    try:
+                        xml_encontrado = encontrada.xml_nfse
+                        if not xml_encontrado:
+                            # GET /dps devolve so a chave na SEFIN Nacional.
+                            xml_encontrado = ler_resposta_emissao(
+                                await cliente.consultar_nfse(encontrada.chave_acesso)
+                            ).xml_nfse
+                        if not xml_encontrado:
+                            raise ValueError("a SEFIN nao devolveu o XML da nota")
+                        divergencias = divergencias_da_nota(xml_encontrado, dps_data)
+                    except (SefinError, ValueError) as exc:
+                        await _marcar_rejeitada(
+                            session, emissao, "CONSULTA_DPS",
+                            f"o numero {emissao.serie}/{emissao.numero} ja tem nota na SEFIN (chave "
+                            f"{encontrada.chave_acesso}), mas nao foi possivel conferir se e esta: {exc}",
+                        )
+                        return True
+                    if divergencias:
+                        emissao.resposta_bruta = json.dumps(previa, ensure_ascii=False)
+                        await _marcar_numero_ja_usado(session, emissao, encontrada.chave_acesso, divergencias)
+                        return True
                     bruta = previa
+                    xml_adotado = xml_encontrado
             if bruta is None:
                 bruta = await cliente.emitir_dps(assinado)
         finally:
@@ -292,7 +339,10 @@ async def processar_uma_pendente(session: AsyncSession, settings: Settings | Non
     if resultado.autorizada:
         emissao.status = StatusEmissao.autorizada
         emissao.chave_acesso = resultado.chave_acesso
-        emissao.xml_nfse = resultado.xml_nfse
+        emissao.xml_nfse = resultado.xml_nfse or xml_adotado
+        # Senao a nota autorizada continua mostrando a recusa da tentativa
+        # anterior, como se ainda tivesse problema.
+        emissao.erros = None
         # Grava mesmo no caminho feliz: se a SEFIN mandar a chave sem o campo
         # do XML (ou a descompressao falhar), resultado.xml_nfse fica None e,
         # sem isto, nao sobra nenhuma evidencia de por que -- so a proxima
