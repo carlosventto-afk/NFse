@@ -332,6 +332,34 @@ button.barra-segmento:hover { background: var(--mare-escuro); }
 .menu-usuario-painel button { width: 100%; justify-content: flex-start; height: 34px; background: transparent; border: none; color: var(--grafite); font-weight: 400; padding: 0 0.65rem; }
 .menu-usuario-painel button:hover { background: var(--mare-claro); color: var(--mare-tinta); }
 
+.seletor-empresa { position: relative; display: flex; }
+.seletor-empresa-painel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 8px;
+  width: 360px;
+  background: var(--papel);
+  border: 1px solid var(--linha);
+  border-radius: var(--raio);
+  box-shadow: 0 10px 28px rgba(10, 40, 52, 0.18);
+  color: var(--grafite);
+  z-index: 40;
+}
+.seletor-empresa-busca { position: relative; padding: 8px; border-bottom: 1px solid var(--linha); }
+.seletor-empresa-busca svg { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); color: var(--apagado); pointer-events: none; }
+.seletor-empresa-busca input { width: 100%; padding-left: 2.1rem; }
+.seletor-empresa-painel > p { margin: 0; padding: 0.7rem 0.9rem; font-size: 13px; }
+.seletor-empresa-aviso { color: var(--ardosia); }
+.seletor-empresa-painel ul { list-style: none; margin: 0; padding: 4px; max-height: min(360px, 60vh); overflow-y: auto; }
+.seletor-empresa-painel ul:empty { display: none; }
+.seletor-empresa-painel ul[aria-busy="true"] { opacity: 0.55; pointer-events: none; }
+.seletor-empresa-painel li { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.6rem; border-radius: var(--raio-controle); cursor: pointer; }
+.seletor-empresa-painel li[aria-selected="true"] { background: var(--mare-claro); color: var(--mare-tinta); }
+.seletor-empresa-painel li > span { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.seletor-empresa-painel li strong { font-weight: 500; font-size: 13px; overflow-wrap: anywhere; }
+.seletor-empresa-painel li span span { font-size: 12px; color: var(--ardosia); font-variant-numeric: tabular-nums; }
+.seletor-empresa-painel li svg { flex-shrink: 0; color: var(--mare); }
+
 .btn-menu { display: none; }
 
 .menu {
@@ -418,6 +446,7 @@ button.btn-recolher:hover { background: #e7edf0; color: var(--grafite); }
 }
 
 @media (max-width: 560px) {
+  .seletor-empresa-painel { position: fixed; top: calc(var(--barra-altura) + 4px); left: 8px; right: 8px; width: auto; }
   .barra-segmento { padding: 0 0.7rem; }
   .barra-empresa strong { max-width: 120px; }
   .barra-marca .marca-nome { display: none; }

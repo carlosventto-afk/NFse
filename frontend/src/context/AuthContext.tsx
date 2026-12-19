@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { decodificarJwt, type PayloadToken } from "../lib/jwt";
-import { limparToken, obterToken, salvarToken } from "../api/client";
+import { CHAVE_TOKEN, limparToken, obterToken, salvarToken } from "../api/client";
 import { listarMinhasEmpresas, login as loginApi, trocarEmpresaApi } from "../api/auth";
 import type { EmpresaVinculada } from "../api/types";
 
@@ -35,6 +35,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     recarregarEmpresas().finally(() => setCarregando(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // O token e um so para todas as abas do navegador: se outra aba trocar de
+  // empresa, esta acompanha -- senao mostraria uma empresa e emitiria por outra.
+  useEffect(() => {
+    function aoMudarToken(evento: StorageEvent) {
+      if (evento.key !== CHAVE_TOKEN && evento.key !== null) return;
+      const token = obterToken();
+      setPayload(token ? decodificarJwt(token) : null);
+      recarregarEmpresas().catch(() => undefined);
+    }
+    window.addEventListener("storage", aoMudarToken);
+    return () => window.removeEventListener("storage", aoMudarToken);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

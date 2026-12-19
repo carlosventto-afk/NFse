@@ -80,7 +80,7 @@ async def test_login_com_duas_empresas_nao_sai_com_empresa_ativa_ate_trocar(db_s
     from app.models import Empresa, UsuarioEmpresa
 
     empresa_b = Empresa(
-        cnpj="22222222000122", inscricao_municipal="2", municipio_ibge="3550308",
+        cnpj="22222222000122", inscricao_municipal="2", municipio_ibge="3550308", razao_social="Empresa B Ltda",
         op_simp_nac=3, codigo_tributacao="140106", descricao_servico_padrao="Lavagem B",
         ambiente=empresa_a.ambiente, certificado_pfx_cifrado="x", certificado_senha_cifrada="x",
         certificado_valido_ate=empresa_a.certificado_valido_ate, webhook_token_hash="x",
@@ -106,6 +106,8 @@ async def test_login_com_duas_empresas_nao_sai_com_empresa_ativa_ate_trocar(db_s
             assert {item["empresa_id"] for item in listagem.json()} == {
                 str(empresa_a.id), str(empresa_b.id),
             }
+            nomes = {item["empresa_id"]: item["razao_social"] for item in listagem.json()}
+            assert nomes[str(empresa_b.id)] == "Empresa B Ltda"
 
             troca = await client.post(
                 "/api/auth/trocar-empresa",

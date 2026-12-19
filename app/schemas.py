@@ -213,6 +213,7 @@ class ModeloDescricaoOut(BaseModel):
 class EmpresaVinculadaOut(BaseModel):
     empresa_id: uuid.UUID
     cnpj: str
+    razao_social: str | None
     papel: str
 
 

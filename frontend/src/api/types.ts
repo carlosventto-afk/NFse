@@ -8,6 +8,7 @@ export interface TokenOut {
 export interface EmpresaVinculada {
   empresa_id: string;
   cnpj: string;
+  razao_social: string | null;
   papel: "admin" | "operador";
 }
 

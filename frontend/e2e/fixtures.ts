@@ -23,8 +23,8 @@ export const TOKEN_FAKE = [
 ].join(".");
 
 export const EMPRESAS_VINCULADAS = [
-  { empresa_id: EMPRESA_ID, cnpj: "12345678000199", papel: "admin" },
-  { empresa_id: "22222222-2222-2222-2222-222222222222", cnpj: "98765432000110", papel: "operador" },
+  { empresa_id: EMPRESA_ID, cnpj: "12345678000199", razao_social: "Lavanderia Exemplo Ltda", papel: "admin" },
+  { empresa_id: "22222222-2222-2222-2222-222222222222", cnpj: "98765432000110", razao_social: "Clínica São José Ltda", papel: "operador" },
 ];
 
 export const EMPRESA_DETALHE = {

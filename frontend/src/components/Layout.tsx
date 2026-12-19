@@ -9,8 +9,9 @@ import { obterEmpresaAtiva } from "../api/empresas";
 import { obterUsuarioLogado } from "../api/auth";
 import { ambientesPorDocumento, nomeAmbiente } from "../lib/ambiente";
 import type { EmpresaAtiva } from "../api/types";
-import { formatarDocumento } from "../lib/formato";
+import { normalizar } from "../lib/texto";
 import LogoVTR from "./LogoVTR";
+import SeletorEmpresa from "./SeletorEmpresa";
 
 interface ItemNav {
   to: string;
@@ -59,10 +60,6 @@ const SO_NA_BUSCA: ItemNav[] = [
 
 const TODOS_ITENS = [...GRUPOS_NAV.flat(), ...SO_NA_BUSCA];
 const CHAVE_RECOLHIDA = "nfse.menuRecolhido";
-
-function normalizar(texto: string): string {
-  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-}
 
 function BuscaTelas() {
   const navegar = useNavigate();
@@ -177,6 +174,8 @@ export default function Layout() {
   // Razao social e ambiente vem de /empresas/ativa (aberto a operador) -- o
   // token so traz o id.
   useEffect(() => {
+    // Nunca deixa o nome ou o ambiente da empresa anterior na barra.
+    setEmpresa(null);
     if (!payload?.empresa_id) return;
     let cancelado = false;
     obterEmpresaAtiva()
@@ -245,28 +244,7 @@ export default function Layout() {
         <BuscaTelas />
 
         <div className="barra-direita">
-          {cnpj && (
-            empresas.length > 1 ? (
-              <button
-                className="barra-segmento"
-                onClick={() => navegar("/selecionar-empresa")}
-                title="Trocar de empresa"
-              >
-                <span className="barra-empresa">
-                  <strong>{empresa?.razao_social ?? "Empresa"}</strong>
-                  <span>{formatarDocumento(cnpj)}</span>
-                </span>
-                <ChevronDown size={16} aria-hidden="true" />
-              </button>
-            ) : (
-              <div className="barra-segmento">
-                <span className="barra-empresa">
-                  <strong>{empresa?.razao_social ?? "Empresa"}</strong>
-                  <span>{formatarDocumento(cnpj)}</span>
-                </span>
-              </div>
-            )
-          )}
+          <SeletorEmpresa nome={empresa?.razao_social ?? empresaAtiva?.razao_social} cnpj={cnpj} />
           {empresa && (
             <div className="barra-segmento">
               <span
@@ -292,8 +270,8 @@ export default function Layout() {
             {menuUsuario && (
               <div className="menu-usuario-painel" role="menu">
                 <p>{emailUsuario}</p>
-                {empresas.length > 1 && (
-                  <button role="menuitem" onClick={() => navegar("/selecionar-empresa")}>Trocar empresa</button>
+                {payload?.eh_admin_plataforma && (
+                  <button role="menuitem" onClick={() => navegar("/admin-plataforma")}>Administrar plataforma</button>
                 )}
                 <button role="menuitem" onClick={sair}>Sair</button>
               </div>
@@ -339,7 +317,8 @@ export default function Layout() {
       <div className="menu-fundo" onClick={() => setMenuAberto(false)} />
 
       <div className="conteudo">
-        <main>
+        {/* key: trocar de empresa remonta a tela, sem sobrar dado da anterior */}
+        <main key={payload?.empresa_id ?? "sem-empresa"}>
           <Outlet />
         </main>
       </div>

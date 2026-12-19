@@ -65,7 +65,10 @@ async def listar_minhas_empresas(
         )
     ).all()
     return [
-        {"empresa_id": vinculo.empresa_id, "cnpj": empresa.cnpj, "papel": vinculo.papel}
+        {
+            "empresa_id": vinculo.empresa_id, "cnpj": empresa.cnpj,
+            "razao_social": empresa.razao_social, "papel": vinculo.papel,
+        }
         for vinculo, empresa in linhas
     ]
 

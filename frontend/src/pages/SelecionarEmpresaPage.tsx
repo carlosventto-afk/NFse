@@ -58,6 +58,7 @@ export default function SelecionarEmpresaPage() {
           {empresas.map((empresa) => (
             <li key={empresa.empresa_id}>
               <button className="secundario" onClick={() => selecionar(empresa.empresa_id)}>
+                {empresa.razao_social && <strong>{empresa.razao_social}</strong>}
                 <span className="num">{formatarDocumento(empresa.cnpj)}</span>
                 <span className="ajuda">{empresa.papel === "admin" ? "Administrador" : "Operador"}</span>
               </button>

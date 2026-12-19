@@ -1,4 +1,4 @@
-const CHAVE_TOKEN = "nfse.token";
+export const CHAVE_TOKEN = "nfse.token";
 
 export class ApiError extends Error {
   status: number;
