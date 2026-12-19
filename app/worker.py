@@ -19,6 +19,7 @@ from app.crypto import decifrar
 from app.models import (
     AmbienteEnum, Cliente, Emissao, EmissaoNfe, Empresa, ItemEmissaoNfe, Produto, ProvedorEmissao, StatusEmissao,
 )
+from app.monitor_nfse import loop_monitor
 from nfe_core import (
     NFE_NS, SefazClient, build_nfe_xml, eh_autorizado, eh_denegado, montar_proc, nao_encontrada, sign_nfe,
 )
@@ -1178,6 +1179,15 @@ async def _passo(session_factory: async_sessionmaker, nome: str, funcao) -> bool
 
 
 async def loop_worker(session_factory: async_sessionmaker, intervalo_segundos: float = 5.0) -> None:
+    # Em paralelo, e nao como mais uma fila: o ADN lento nao pode segurar nota.
+    monitor = asyncio.create_task(loop_monitor(session_factory))
+    try:
+        await _loop_filas(session_factory, intervalo_segundos)
+    finally:
+        monitor.cancel()
+
+
+async def _loop_filas(session_factory: async_sessionmaker, intervalo_segundos: float) -> None:
     while True:
         # Os nomes sao lidos do modulo a cada volta (nao capturados) para os
         # testes poderem substituir as funcoes.

@@ -5,8 +5,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.routers import (
-    auth, clientes, convites, dashboard, emissoes, emissoes_nfe, empresas, modelos_descricao, municipios, planos,
-    produtos, rascunhos_nfe, usuarios, webhook_stone,
+    auth, clientes, convites, dashboard, emissoes, emissoes_nfe, empresas, modelos_descricao, monitor_nfse, municipios,
+    planos, produtos, rascunhos_nfe, usuarios, webhook_stone,
 )
 
 app = FastAPI(title="NFS-e Automatizada")
@@ -19,6 +19,7 @@ app.include_router(emissoes.router, prefix="/api")
 app.include_router(modelos_descricao.router, prefix="/api")
 app.include_router(emissoes_nfe.router, prefix="/api")
 app.include_router(rascunhos_nfe.router, prefix="/api")
+app.include_router(monitor_nfse.router, prefix="/api")
 app.include_router(planos.router, prefix="/api")
 app.include_router(usuarios.router, prefix="/api")
 app.include_router(webhook_stone.router, prefix="/api")

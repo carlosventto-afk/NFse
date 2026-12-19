@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
-    Date, DateTime, ForeignKey, Index, LargeBinary, Numeric, String, Text, UniqueConstraint, text,
+    BigInteger, Date, DateTime, ForeignKey, Index, LargeBinary, Numeric, String, Text, UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -572,3 +572,78 @@ class RascunhoNfe(Base):
     atualizado_por_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
+
+
+class MonitorNfse(Base):
+    """Posicao da leitura de NFS-e de uma empresa no Ambiente de Dados Nacional."""
+
+    __tablename__ = "monitor_nfse"
+
+    empresa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("empresas.id"), primary_key=True)
+    # CNPJ a que o ultimo_nsu se refere: se o da empresa mudar, recomeca do zero.
+    cnpj: Mapped[str] = mapped_column(String(14), nullable=False)
+    ultimo_nsu: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    proxima_consulta_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_agora, nullable=False, index=True
+    )
+    ultima_consulta_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Ha mais lotes a buscar (ou uma consulta em andamento agora).
+    em_carga: Mapped[bool] = mapped_column(default=False, nullable=False)
+    novas: Mapped[int] = mapped_column(default=0, nullable=False)
+    ultimo_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class NotaNacional(Base):
+    """NFS-e recebida do ADN. Independente de `emissoes`, que nunca e alterada."""
+
+    __tablename__ = "notas_nacionais"
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "cnpj", "chave_acesso", name="uq_notas_nacionais_chave"),
+        Index("ix_notas_nacionais_competencia", "empresa_id", "cnpj", "competencia"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    empresa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("empresas.id"), nullable=False)
+    cnpj: Mapped[str] = mapped_column(String(14), nullable=False)
+    chave_acesso: Mapped[str] = mapped_column(String(50), nullable=False)
+    nsu: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # prestador | tomador | intermediario | ilegivel (XML guardado, sem campos)
+    papel: Mapped[str] = mapped_column(String(15), nullable=False)
+    # autorizada | cancelada | substituida
+    situacao: Mapped[str] = mapped_column(String(15), default="autorizada", nullable=False)
+    numero: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    serie_dps: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    numero_dps: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    emitida_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    competencia: Mapped[date | None] = mapped_column(Date, nullable=True)
+    prestador_doc: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    prestador_nome: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    tomador_doc: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    tomador_nome: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    descricao: Mapped[str | None] = mapped_column(Text, nullable=True)
+    valor_servico: Mapped[Decimal | None] = mapped_column(Numeric(17, 2), nullable=True)
+    valor_liquido: Mapped[Decimal | None] = mapped_column(Numeric(17, 2), nullable=True)
+    valor_iss: Mapped[Decimal | None] = mapped_column(Numeric(17, 2), nullable=True)
+    iss_retido: Mapped[bool] = mapped_column(default=False, nullable=False)
+    emitida_pelo_portal: Mapped[bool] = mapped_column(default=False, nullable=False)
+    xml: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    recebida_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
+
+
+class EventoNotaNacional(Base):
+    """Evento (cancelamento, substituicao...) recebido do ADN."""
+
+    __tablename__ = "eventos_notas_nacionais"
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "cnpj", "nsu", name="uq_eventos_notas_nacionais_nsu"),
+        Index("ix_eventos_notas_nacionais_chave", "empresa_id", "cnpj", "chave_acesso"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    empresa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("empresas.id"), nullable=False)
+    cnpj: Mapped[str] = mapped_column(String(14), nullable=False)
+    chave_acesso: Mapped[str] = mapped_column(String(50), nullable=False)
+    nsu: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    tipo: Mapped[str] = mapped_column(String(60), nullable=False)
+    xml: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    recebido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)

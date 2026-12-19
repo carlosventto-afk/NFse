@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 # Os limites abaixo espelham a largura das colunas em app/models.py. Sem eles,
 # entrada maior que a coluna nao vira 422 (erro do cliente) e sim 500 — o
@@ -704,3 +704,37 @@ class ProdutoOut(BaseModel):
     ativo: bool
 
     model_config = {"from_attributes": True}
+
+
+class NotaNacionalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    papel: str
+    situacao: str
+    numero: str | None
+    chave_acesso: str
+    emitida_em: datetime | None
+    competencia: date | None
+    prestador_doc: str | None
+    prestador_nome: str | None
+    tomador_doc: str | None
+    tomador_nome: str | None
+    descricao: str | None
+    valor_servico: Decimal | None
+    valor_liquido: Decimal | None
+    valor_iss: Decimal | None
+    iss_retido: bool
+    emitida_pelo_portal: bool
+    # Conferencia com as notas do sistema (so nas emitidas).
+    no_sistema: bool = False
+    emissao_ref: str | None = None
+    alertas: list[str] = []
+
+
+class MonitorNfseStatusOut(BaseModel):
+    ultima_consulta_em: datetime | None
+    consultando: bool
+    novas: int
+    ultimo_erro: str | None
+    ilegiveis: int

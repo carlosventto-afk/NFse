@@ -65,6 +65,10 @@ def test_todas_as_rotas_esperadas_estao_registradas():
         "/api/emissoes-nfe/{emissao_id}/xml-cancelamento",
         "/api/emissoes-nfe/sefaz/status",
         "/api/municipios",
+        "/api/monitor-nfse",
+        "/api/monitor-nfse/status",
+        "/api/monitor-nfse/atualizar",
+        "/api/monitor-nfse/{nota_id}/xml",
     }
     faltando = esperadas - caminhos
     assert not faltando, f"rotas nao registradas: {faltando}"
