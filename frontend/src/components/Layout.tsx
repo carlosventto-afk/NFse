@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Building2, ChevronDown, ChevronsLeft, ChevronsRight, FilePlus2, FileText, LayoutDashboard,
-  Menu, PackagePlus, Receipt, Search, Settings, Tag, Upload, Users, type LucideIcon,
+  Menu, PackagePlus, Radar, Receipt, Search, Settings, Tag, Upload, Users, type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { obterEmpresaAtiva } from "../api/empresas";
@@ -33,6 +33,10 @@ const GRUPOS_NAV: ItemNav[][] = [
       to: "/notas", label: "Gestão de notas", icone: FileText,
       termos: "emissoes notas nfse nfe nfce danfe cupom rascunho lista rejeitadas autorizadas",
       inclui: ["/emissao-avulsa", "/emitir-nfe", "/emitir-nfce"],
+    },
+    {
+      to: "/monitor-nfse", label: "Monitor de NFS-e", icone: Radar,
+      termos: "tomadas recebidas emitidas governo nacional adn conferencia",
     },
     { to: "/importar-csv", label: "Importar vendas", icone: Upload, termos: "stone planilha csv xlsx relatorio" },
   ],

@@ -15,6 +15,7 @@ import ImportarCsvPage from "./pages/ImportarCsvPage";
 import GestaoNotasPage, { RedirecionarParaNotas } from "./pages/GestaoNotasPage";
 import EmissaoAvulsaPage from "./pages/EmissaoAvulsaPage";
 import PainelPage from "./pages/PainelPage";
+import MonitorNfsePage from "./pages/MonitorNfsePage";
 import ProdutosPage from "./pages/ProdutosPage";
 import EmissaoNfePage from "./pages/EmissaoNfePage";
 
@@ -34,6 +35,7 @@ export default function App() {
             <Route element={<Layout />}>
               <Route path="/painel" element={<PainelPage />} />
               <Route path="/notas" element={<GestaoNotasPage />} />
+              <Route path="/monitor-nfse" element={<MonitorNfsePage />} />
               <Route path="/emissoes" element={<RedirecionarParaNotas documento="nfse" />} />
               <Route path="/emissao-avulsa" element={<EmissaoAvulsaPage />} />
               <Route path="/cadastro-empresa" element={<CadastroEmpresaPage />} />

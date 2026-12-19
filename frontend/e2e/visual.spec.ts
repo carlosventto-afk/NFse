@@ -551,7 +551,7 @@ test("menu lateral organizado", async ({ page }) => {
   await page.goto("/painel");
   const menu = page.getByRole("navigation", { name: "Menu principal" });
   await expect(menu.getByRole("link")).toHaveText([
-    "Painel", "Gestão de notas", "Importar vendas", "Clientes", "Produtos", "Configurações", "Cadastrar empresa",
+    "Painel", "Gestão de notas", "Monitor de NFS-e", "Importar vendas", "Clientes", "Produtos", "Configurações", "Cadastrar empresa",
   ]);
   // Telas de emissao saem do menu mas continuam na busca e marcam Gestao de notas
   await page.getByLabel("Ir para tela").fill("nfc-e");

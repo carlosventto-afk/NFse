@@ -170,6 +170,8 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; padding
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Motivo que a pessoa precisa ler inteiro, inclusive no celular (sem dica ao passar o mouse). */
+.erro-texto.erro-inteiro { display: block; min-width: 14rem; max-width: 22rem; overflow: visible; white-space: normal; }
 .sem-erro { color: var(--apagado); }
 .ambiente-producao { font-weight: 600; }
 
