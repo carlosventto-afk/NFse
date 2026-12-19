@@ -23,6 +23,10 @@ def emitida_pelo_portal(ver_aplic: str) -> bool:
     return ver_aplic.lower().startswith("emissorweb")
 
 
+def _reais(valor: Decimal) -> str:
+    return "R$ " + f"{valor:,.2f}".translate(str.maketrans(",.", ".,"))
+
+
 def comparar_nota(
     *, portal: bool, valor: Decimal, doc_cliente: str, competencia: str,
     valor_aqui: Decimal, doc_cliente_aqui: str | None, competencia_aqui: date,
@@ -32,7 +36,7 @@ def comparar_nota(
     if portal:
         divergencias.append("foi emitida pelo portal do governo")
     if valor != valor_aqui:
-        divergencias.append(f"valor {valor:.2f} (aqui: {valor_aqui:.2f})")
+        divergencias.append(f"valor {_reais(valor)} (aqui: {_reais(valor_aqui)})")
     if doc_cliente != re.sub(r"\D", "", doc_cliente_aqui or ""):
         divergencias.append("cliente diferente")
     if competencia != competencia_aqui.isoformat():

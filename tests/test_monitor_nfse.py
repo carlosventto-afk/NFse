@@ -408,7 +408,7 @@ async def test_lista_separa_emitidas_de_tomadas_e_filtra_competencia(db_session,
 @pytest.mark.parametrize("xml, emissao, no_sistema, trechos", [
     (nfse(aplic="NFSeKit/1.0"), {}, True, []),
     (nfse(), None, False, []),
-    (nfse(), {"valor": Decimal("3000.00"), "tomador_cpf_cnpj": "52998224725"}, True, ["portal", "valor", "cliente"]),
+    (nfse(), {"valor": Decimal("3000.00"), "tomador_cpf_cnpj": "52998224725"}, True, ["portal", "valor R$ 500,00 (aqui: R$ 3.000,00)", "cliente"]),
 ])
 async def test_confere_a_nota_emitida_com_a_do_sistema(db_session, monkeypatch, api, xml, emissao, no_sistema, trechos):
     empresa, usuario = await _empresa(db_session)

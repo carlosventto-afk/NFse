@@ -20,7 +20,7 @@ const EMITIDAS = [
   {
     ...BASE, id: "b", numero: "149", chave_acesso: "2".repeat(50), valor_servico: "500.00", emissao_ref: "70000/136",
     emitida_pelo_portal: true, tomador_nome: "Mercado Azul",
-    alertas: ["foi emitida pelo portal do governo", "valor 500.00 (aqui: 3000.00)", "cliente diferente"],
+    alertas: ["foi emitida pelo portal do governo", "valor R$ 500,00 (aqui: R$ 3.000,00)", "cliente diferente"],
   },
   { ...BASE, id: "c", numero: "150", no_sistema: false, emissao_ref: null, emitida_pelo_portal: true, situacao: "cancelada", valor_servico: "400.00" },
 ];
