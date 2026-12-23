@@ -20,6 +20,26 @@ export function limparToken(): void {
   localStorage.removeItem(CHAVE_TOKEN);
 }
 
+const NOMES_CAMPOS: Record<string, string> = {
+  codigo_interno: "Código",
+  descricao: "Descrição",
+  ncm: "NCM",
+  cfop_padrao: "CFOP",
+  unidade: "Unidade",
+  cst_icms: "CST do ICMS",
+  csosn_icms: "CSOSN",
+  codigo_anp: "Código na ANP",
+  descricao_anp: "Descrição na ANP",
+  percentual_biodiesel: "% de biodiesel",
+  aliquota_ad_rem_icms: "Alíquota ad rem do ICMS",
+  gtin: "GTIN",
+  cest: "CEST",
+  cst_pis: "CST do PIS",
+  cst_cofins: "CST do COFINS",
+  unidade_tributavel: "Unidade tributável",
+  fator_unidade_tributavel: "Fator da unidade tributável",
+};
+
 /** `detail` do FastAPI vira texto legivel: string como veio; lista de strings
  * (erros de negocio) ou de objetos do pydantic (`{loc, msg, ...}`) viram as
  * mensagens separadas por "; ". Formato desconhecido cai no JSON do corpo. */
@@ -30,8 +50,12 @@ export function mensagemDoDetalhe(corpo: unknown): string {
     const mensagens = detalhe
       .map((item) => {
         if (typeof item === "string") return item;
-        const msg = (item as { msg?: unknown } | null)?.msg;
-        return typeof msg === "string" ? msg : null;
+        const { msg, loc } = (item ?? {}) as { msg?: unknown; loc?: unknown };
+        if (typeof msg !== "string") return null;
+        const texto = msg.replace(/^Value error, /, "");
+        // loc = ["body", "campo"]: o nome do campo diz ao usuario onde corrigir.
+        const campo = Array.isArray(loc) ? loc.filter((p) => p !== "body").join(".") : "";
+        return campo ? `${NOMES_CAMPOS[campo] ?? campo}: ${texto}` : texto;
       })
       .filter((m): m is string => !!m);
     if (mensagens.length > 0) return mensagens.join("; ");
