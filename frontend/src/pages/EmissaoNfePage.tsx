@@ -7,9 +7,10 @@ import { ApiError } from "../api/client";
 import { listarClientes } from "../api/clientes";
 import { corrigirEmissaoNfe, criarEmissaoNfe, obterEmissaoNfe } from "../api/emissoesNfe";
 import type { DadosItemNfe } from "../api/emissoesNfe";
+import { listarFormasPagamento } from "../api/formasPagamento";
 import { listarProdutos } from "../api/produtos";
 import { obterEmpresaAtiva } from "../api/empresas";
-import type { Cliente, DadosFormNfe, EmissaoNfe, Produto } from "../api/types";
+import type { Cliente, DadosFormNfe, EmissaoNfe, FormaPagamento, Produto } from "../api/types";
 import { textoErros } from "../lib/erros";
 import { useAuth } from "../context/AuthContext";
 import { useRascunhoNfe } from "../hooks/useRascunhoNfe";
@@ -72,6 +73,7 @@ function dadosDaNota(nota: EmissaoNfe): DadosFormNfe {
     indicador_presenca: nota.indicador_presenca,
     modalidade_frete: nota.modalidade_frete,
     forma_pagamento: nota.forma_pagamento,
+    nome_pagamento: nota.nome_pagamento,
     informacoes_complementares: nota.informacoes_complementares ?? "",
   };
 }
@@ -92,6 +94,10 @@ export default function EmissaoNfePage({ modelo }: Props) {
   const [presenca, setPresenca] = useState(1);
   const [frete, setFrete] = useState(9);
   const [pagamento, setPagamento] = useState(nfce ? "01" : "17");
+  // Formas cadastradas da empresa; formaId e a escolhida (pagamento guarda o tPag dela).
+  const [formas, setFormas] = useState<FormaPagamento[]>([]);
+  const [formaId, setFormaId] = useState("");
+  const nomePagamentoPreferido = useRef<string | null>(null);
   const [informacoes, setInformacoes] = useState("");
 
   const [enviando, setEnviando] = useState(false);
@@ -119,10 +125,12 @@ export default function EmissaoNfePage({ modelo }: Props) {
   const [salvandoRascunho, setSalvandoRascunho] = useState(false);
 
   useEffect(() => {
-    Promise.all([listarClientes(), listarProdutos()])
-      .then(([clientesCarregados, produtosCarregados]) => {
+    // Sem a lista de formas o select cai nos codigos fixos: nao impede emitir.
+    Promise.all([listarClientes(), listarProdutos(), listarFormasPagamento().catch(() => [])])
+      .then(([clientesCarregados, produtosCarregados, formasCarregadas]) => {
         setClientes(clientesCarregados);
         setProdutos(produtosCarregados.filter((p) => p.ativo));
+        setFormas(formasCarregadas.filter((f) => f.ativo));
       })
       .catch(() => setErro("Não foi possível carregar clientes e produtos."))
       .finally(() => setCarregando(false));
@@ -141,6 +149,8 @@ export default function EmissaoNfePage({ modelo }: Props) {
     setPresenca(dados.indicador_presenca);
     setFrete(dados.modalidade_frete);
     setPagamento(dados.forma_pagamento);
+    setFormaId(dados.forma_pagamento_id ?? "");
+    nomePagamentoPreferido.current = dados.nome_pagamento ?? null;
     setInformacoes(dados.informacoes_complementares ?? "");
   }
 
@@ -229,9 +239,21 @@ export default function EmissaoNfePage({ modelo }: Props) {
       indicador_presenca: presenca,
       modalidade_frete: nfce ? 9 : frete,
       forma_pagamento: pagamento,
+      forma_pagamento_id: formaId || null,
       informacoes_complementares: informacoes,
     };
   }
+
+  // Escolha invalida (nada escolhido, rascunho antigo so com o codigo, forma
+  // inativada): reseleciona pelo nome da nota corrigida, senao pelo tPag, senao a primeira.
+  useEffect(() => {
+    if (formas.length === 0 || formas.some((f) => f.id === formaId)) return;
+    const preferida = formas.find((f) => f.nome === nomePagamentoPreferido.current)
+      ?? formas.find((f) => f.codigo_tpag === pagamento)
+      ?? formas[0];
+    setFormaId(preferida.id);
+    setPagamento(preferida.codigo_tpag);
+  }, [formas, formaId, pagamento]);
 
   const quantidadeItens = itens.filter((item) => item.produto_id).length;
   const resumoRascunho = `${nomeNota} · ${quantidadeItens} ${quantidadeItens === 1 ? "item" : "itens"} · ${formatarMoeda(total)}`;
@@ -244,7 +266,7 @@ export default function EmissaoNfePage({ modelo }: Props) {
     }
     rascunho.registrar(dadosDoFormulario(), resumoRascunho);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pronto, clienteId, itens, naturezaOperacao, presenca, frete, pagamento, informacoes]);
+  }, [pronto, clienteId, itens, naturezaOperacao, presenca, frete, pagamento, formaId, informacoes]);
 
   // A URL acompanha o rascunho salvo: recarregar a pagina reabre o mesmo.
   useEffect(() => {
@@ -556,9 +578,22 @@ export default function EmissaoNfePage({ modelo }: Props) {
           </div>
           <div className="form-linha">
             <label htmlFor="pagamento">Forma de pagamento</label>
-            <select id="pagamento" value={pagamento} onChange={(e) => setPagamento(e.target.value)}>
-              {PAGAMENTO.map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
-            </select>
+            {formas.length > 0 ? (
+              <select
+                id="pagamento" value={formaId}
+                onChange={(e) => {
+                  setFormaId(e.target.value);
+                  const escolhida = formas.find((f) => f.id === e.target.value);
+                  if (escolhida) setPagamento(escolhida.codigo_tpag);
+                }}
+              >
+                {formas.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+              </select>
+            ) : (
+              <select id="pagamento" value={pagamento} onChange={(e) => setPagamento(e.target.value)}>
+                {PAGAMENTO.map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
+              </select>
+            )}
           </div>
           {!nfce && (
             <div className="form-linha">

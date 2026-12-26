@@ -18,6 +18,7 @@ export interface DadosEmissaoNfe {
   indicador_presenca: number;
   modalidade_frete: number;
   forma_pagamento: string;
+  forma_pagamento_id?: string | null;
   informacoes_complementares: string;
   // Rascunho de onde a nota veio: a API o apaga junto com a criacao da nota.
   rascunho_id?: string | null;
@@ -64,6 +65,7 @@ function corpoEmissao(dados: DadosEmissaoNfe) {
     indicador_presenca: dados.indicador_presenca,
     modalidade_frete: dados.modalidade_frete,
     forma_pagamento: dados.forma_pagamento,
+    forma_pagamento_id: dados.forma_pagamento_id ?? null,
     informacoes_complementares: dados.informacoes_complementares.trim() || null,
     rascunho_id: dados.rascunho_id ?? null,
   };

@@ -57,6 +57,20 @@ export const FRETE: Array<[number, string]> = [
   [2, "Por conta de terceiros"],
 ];
 
+// tBand: bandeira do cartão no grupo <card> da NF-e.
+export const BANDEIRAS: Array<[string, string]> = [
+  ["01", "Visa"], ["02", "Mastercard"], ["03", "American Express"], ["04", "Sorocred"],
+  ["05", "Diners Club"], ["06", "Elo"], ["07", "Hipercard"], ["08", "Aura"], ["09", "Cabal"], ["99", "Outras"],
+];
+
+// tPag aceitos no cadastro de formas de pagamento (tabela da NF-e 4.00).
+export const MEIOS_PAGAMENTO: Array<[string, string]> = [
+  ["01", "Dinheiro"], ["02", "Cheque"], ["03", "Cartão de crédito"], ["04", "Cartão de débito"],
+  ["05", "Crédito loja"], ["10", "Vale alimentação"], ["11", "Vale refeição"], ["12", "Vale presente"],
+  ["13", "Vale combustível"], ["15", "Boleto bancário"], ["16", "Depósito bancário"], ["17", "PIX"],
+  ["18", "Transferência bancária"], ["19", "Programa de fidelidade"], ["99", "Outros"],
+];
+
 export const PAGAMENTO: Array<[string, string]> = [
   ["17", "PIX"],
   ["01", "Dinheiro"],

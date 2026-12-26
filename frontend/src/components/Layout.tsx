@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  Building2, ChevronDown, ChevronsLeft, ChevronsRight, FilePlus2, FileText, LayoutDashboard,
+  Building2, ChevronDown, ChevronsLeft, ChevronsRight, CreditCard, FilePlus2, FileText, LayoutDashboard,
   Menu, PackagePlus, Radar, Receipt, Search, Settings, Tag, Upload, Users, type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -44,6 +44,7 @@ const GRUPOS_NAV: ItemNav[][] = [
   [
     { to: "/clientes", label: "Clientes", icone: Users, termos: "tomador cadastro" },
     { to: "/produtos", label: "Produtos", icone: Tag, termos: "ncm cfop combustivel anp" },
+    { to: "/formas-pagamento", label: "Formas de pagamento", icone: CreditCard, termos: "cartao pix dinheiro credito debito bandeira tpag" },
   ],
   [
     { to: "/editar-empresa", label: "Configurações", icone: Settings, termos: "empresa certificado numeracao serie" },

@@ -126,6 +126,9 @@ export interface EmissaoNfe {
   indicador_presenca: number;
   modalidade_frete: number;
   forma_pagamento: string;
+  nome_pagamento: string | null;
+  cnpj_credenciadora: string | null;
+  bandeira_pagamento: string | null;
   informacoes_complementares: string | null;
   autorizada_em: string | null;
   protocolo_cancelamento: string | null;
@@ -276,6 +279,18 @@ export interface EmpresaDetalhe {
 
 // Estado do formulario de Emitir NF-e/NFC-e guardado num rascunho. O backend
 // nao interpreta: quem valida e a emissao.
+// Forma de pagamento cadastrada pela empresa (tPag + dados do cartão).
+export interface FormaPagamento {
+  id: string;
+  nome: string;
+  codigo_tpag: string;
+  cnpj_credenciadora: string | null;
+  bandeira: string | null;
+  ativo: boolean;
+}
+
+export type FormaPagamentoForm = Omit<FormaPagamento, "id" | "ativo">;
+
 export interface DadosFormNfe {
   cliente_id: string | null;
   itens: DadosItemNfe[];
@@ -283,6 +298,10 @@ export interface DadosFormNfe {
   indicador_presenca: number;
   modalidade_frete: number;
   forma_pagamento: string;
+  // Forma cadastrada escolhida (opcional: rascunhos antigos só têm o código).
+  forma_pagamento_id?: string | null;
+  // Só ao corrigir nota: nome da forma usada, para reselecionar a mesma.
+  nome_pagamento?: string | null;
   informacoes_complementares: string;
 }
 
