@@ -2,10 +2,11 @@ import base64
 import logging
 import re
 import uuid
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +18,7 @@ from app.db import get_db
 from app.models import AmbienteEnum, Emissao, EmissaoNfe, Empresa, PapelUsuario, Usuario, UsuarioEmpresa
 from app.municipios import municipio
 from app.schemas import (
-    EmpresaAtivaOut, EmpresaDetalheOut, EmpresaResumoOut, NumeracaoIn, NumeracaoNfeIn, NumeracaoNfeOut, NumeracaoOut,
+    EmpresaAtivaOut, EmpresaDetalheOut, EmpresaResumoOut, NfstockIn, NfstockOut, NumeracaoIn, NumeracaoNfeIn, NumeracaoNfeOut, NumeracaoOut,
     VincularUsuarioIn, normalizar_cep,
 )
 from app.security import (
@@ -619,3 +620,71 @@ async def definir_numeracao_nfce(
     await session.commit()
     await session.refresh(empresa)
     return NumeracaoNfeOut(serie=empresa.serie_nfce, proximo_numero=empresa.proximo_numero_nfce)
+
+
+async def _situacao_nfstock(session: AsyncSession, empresa: Empresa) -> NfstockOut:
+    if not empresa.nfstock_token_cifrado:
+        return NfstockOut(configurado=False)
+    contagem = {"pendentes": 0, "enviadas": 0, "confirmadas": 0, "com_erro": 0}
+    chaves = {None: "pendentes", "enviado": "enviadas", "confirmado": "confirmadas", "erro": "com_erro"}
+    for modelo, criacao in ((Emissao, Emissao.criada_em), (EmissaoNfe, EmissaoNfe.criado_em)):
+        linhas = await session.execute(
+            select(modelo.nfstock_status, func.count()).where(
+                modelo.empresa_id == empresa.id, modelo.status == "autorizada", criacao >= empresa.nfstock_ativo_desde,
+            ).group_by(modelo.nfstock_status)
+        )
+        for situacao, total in linhas:
+            contagem[chaves[situacao]] += total
+    return NfstockOut(configurado=True, ativo_desde=empresa.nfstock_ativo_desde, **contagem)
+
+
+@router.get("/nfstock", response_model=NfstockOut)
+async def obter_nfstock(
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
+    session: AsyncSession = Depends(get_db),
+) -> NfstockOut:
+    return await _situacao_nfstock(session, await session.get(Empresa, contexto.empresa_id))
+
+
+@router.put("/nfstock", response_model=NfstockOut)
+async def configurar_nfstock(
+    dados: NfstockIn,
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
+    session: AsyncSession = Depends(get_db),
+) -> NfstockOut:
+    """Liga o envio ao NFstock. Vale para notas criadas daqui em diante; trocar
+    so o token (ja ligado) preserva a data de inicio."""
+    empresa = await session.get(Empresa, contexto.empresa_id)
+    empresa.nfstock_token_cifrado = cifrar(dados.token.strip(), get_settings().fernet_key)
+    empresa.nfstock_ativo_desde = empresa.nfstock_ativo_desde or datetime.now(timezone.utc)
+    await session.commit()
+    return await _situacao_nfstock(session, empresa)
+
+
+@router.delete("/nfstock", response_model=NfstockOut)
+async def desligar_nfstock(
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
+    session: AsyncSession = Depends(get_db),
+) -> NfstockOut:
+    empresa = await session.get(Empresa, contexto.empresa_id)
+    empresa.nfstock_token_cifrado = None
+    empresa.nfstock_ativo_desde = None
+    await session.commit()
+    return NfstockOut(configurado=False)
+
+
+@router.post("/nfstock/reenviar", response_model=NfstockOut)
+async def reenviar_nfstock_com_erro(
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
+    session: AsyncSession = Depends(get_db),
+) -> NfstockOut:
+    """Recoloca na fila as notas que o NFstock recusou ou que esgotaram as tentativas."""
+    for modelo in (Emissao, EmissaoNfe):
+        await session.execute(
+            update(modelo).where(modelo.empresa_id == contexto.empresa_id, modelo.nfstock_status == "erro").values(
+                nfstock_status=None, nfstock_tentativas=0, nfstock_erro=None, nfstock_proxima_tentativa_em=None,
+                nfstock_arquivo_id=None,
+            )
+        )
+    await session.commit()
+    return await _situacao_nfstock(session, await session.get(Empresa, contexto.empresa_id))

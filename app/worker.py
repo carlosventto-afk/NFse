@@ -20,6 +20,7 @@ from app.models import (
     AmbienteEnum, Cliente, Emissao, EmissaoNfe, Empresa, ItemEmissaoNfe, Produto, ProvedorEmissao, StatusEmissao,
 )
 from app.monitor_nfse import loop_monitor
+from app.nfstock import processar_envio_e_confirmacao_nfstock
 from nfe_core import (
     NFE_NS, SefazClient, build_nfe_xml, eh_autorizado, eh_denegado, montar_proc, nao_encontrada, sign_nfe,
 )
@@ -1204,7 +1205,9 @@ async def _loop_filas(session_factory: async_sessionmaker, intervalo_segundos: f
         processou_emissao_nfe = await _passo(session_factory, "emissao NF-e", processar_uma_pendente_nfe)
         processou_cancelamento_nfe = await _passo(
             session_factory, "cancelamento NF-e", processar_um_cancelamento_pendente_nfe)
+        processou_nfstock = await _passo(session_factory, "envio NFstock", processar_envio_e_confirmacao_nfstock)
         processou_algo = any([
+            processou_nfstock,
             processou_reemissao_automatica, processou_emissao, processou_cancelamento,
             processou_confirmacao_spedy, processou_confirmacao_cancel_spedy,
             processou_reemissao_automatica_nfe, processou_emissao_nfe, processou_cancelamento_nfe,

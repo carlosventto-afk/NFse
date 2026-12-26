@@ -218,6 +218,11 @@ class Empresa(Base):
     )
     spedy_empresa_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     spedy_api_key_cifrada: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Integracao NFstock (Alterdata): token de integracao cifrado (Opcoes da Conta >
+    # Integracao no site deles). So notas criadas depois de nfstock_ativo_desde sao
+    # enviadas -- ligar a integracao nao despeja o historico inteiro la.
+    nfstock_token_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
+    nfstock_ativo_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Responsavel pela licenca desta empresa — conta contra plano.limite_empresas
     # do titular. Nullable no banco por decisao do plano de implementacao
     # (docs/superpowers/plans/2026-08-12-multiempresa-licenciamento-plan.md) —
@@ -406,6 +411,15 @@ class Emissao(Base):
     # era o ambiente na hora de cada uma.
     ambiente: Mapped[AmbienteEnum | None] = mapped_column(String(20), nullable=True)
 
+    # Envio ao NFstock (ver app/nfstock.py): nulo = ainda nao enviada; "enviado" =
+    # arquivo no S3, aguardando o processamento deles; "confirmado"; "erro" (log em
+    # nfstock_erro, sem nova tentativa automatica depois do limite).
+    nfstock_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    nfstock_arquivo_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    nfstock_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    nfstock_tentativas: Mapped[int] = mapped_column(default=0, server_default="0", nullable=False)
+    nfstock_proxima_tentativa_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     empresa: Mapped["Empresa"] = relationship(back_populates="emissoes")
 
 
@@ -524,6 +538,14 @@ class EmissaoNfe(Base):
     protocolo_cancelamento: Mapped[str | None] = mapped_column(String(20), nullable=True)
     xml_cancelamento: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     cancelada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Envio ao NFstock (ver app/nfstock.py): nulo = ainda nao enviada; "enviado" =
+    # arquivo no S3, aguardando o processamento deles; "confirmado"; "erro" (log em
+    # nfstock_erro, sem nova tentativa automatica depois do limite).
+    nfstock_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    nfstock_arquivo_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    nfstock_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    nfstock_tentativas: Mapped[int] = mapped_column(default=0, server_default="0", nullable=False)
+    nfstock_proxima_tentativa_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ItemEmissaoNfe(Base):

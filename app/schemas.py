@@ -739,3 +739,18 @@ class MonitorNfseStatusOut(BaseModel):
     novas: int
     ultimo_erro: str | None
     ilegiveis: int
+
+
+class NfstockIn(BaseModel):
+    token: str = Field(min_length=10, max_length=2000)
+
+
+class NfstockOut(BaseModel):
+    """Situacao da integracao; o token nunca volta na resposta."""
+
+    configurado: bool
+    ativo_desde: datetime | None = None
+    pendentes: int = 0
+    enviadas: int = 0
+    confirmadas: int = 0
+    com_erro: int = 0
