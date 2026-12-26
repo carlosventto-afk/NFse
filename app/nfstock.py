@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 from cryptography.fernet import InvalidToken
 from sqlalchemy import and_, or_, select
@@ -26,23 +27,40 @@ MAX_TENTATIVAS = 6
 _BACKOFF = [timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=2), timedelta(hours=6)]
 _INTERVALO_CONSULTA = timedelta(seconds=30)
 
-_XML = {Emissao: "xml_nfse", EmissaoNfe: "xml_nfe"}
 _CRIACAO = {Emissao: "criada_em", EmissaoNfe: "criado_em"}
+
+
+class Alvo(NamedTuple):
+    """Um documento a enviar: a nota autorizada, ou o evento de cancelamento dela
+    (so NF-e/NFC-e: o XML do evento da NFS-e nao e guardado)."""
+
+    modelo: type
+    prefixo: str  # prefixo das colunas de controle (nfstock_ / nfstock_cancel_)
+    xml: str
+    status_nota: str
+
+
+NOTA_NFSE = Alvo(Emissao, "nfstock", "xml_nfse", StatusEmissao.autorizada)
+NOTA_NFE = Alvo(EmissaoNfe, "nfstock", "xml_nfe", StatusEmissao.autorizada)
+CANCELAMENTO_NFE = Alvo(EmissaoNfe, "nfstock_cancel", "xml_cancelamento", StatusEmissao.cancelada)
+ALVOS = (NOTA_NFE, NOTA_NFSE, CANCELAMENTO_NFE)
 
 
 def _agora() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _falhar(nota, motivo: str) -> None:
+def _falhar(nota, alvo: Alvo, motivo: str) -> None:
     """Falha transitoria: nova tentativa com backoff, ou desiste no limite."""
-    nota.nfstock_tentativas += 1
-    nota.nfstock_erro = motivo[:2000]
-    if nota.nfstock_tentativas >= MAX_TENTATIVAS:
-        nota.nfstock_status = "erro"
-        nota.nfstock_proxima_tentativa_em = None
+    p = alvo.prefixo
+    tentativas = getattr(nota, f"{p}_tentativas") + 1
+    setattr(nota, f"{p}_tentativas", tentativas)
+    setattr(nota, f"{p}_erro", motivo[:2000])
+    if tentativas >= MAX_TENTATIVAS:
+        setattr(nota, f"{p}_status", "erro")
+        setattr(nota, f"{p}_proxima_tentativa_em", None)
     else:
-        nota.nfstock_proxima_tentativa_em = _agora() + _BACKOFF[min(nota.nfstock_tentativas - 1, len(_BACKOFF) - 1)]
+        setattr(nota, f"{p}_proxima_tentativa_em", _agora() + _BACKOFF[min(tentativas - 1, len(_BACKOFF) - 1)])
 
 
 def _token(empresa: Empresa, settings: Settings) -> str | None:
@@ -52,24 +70,25 @@ def _token(empresa: Empresa, settings: Settings) -> str | None:
         return None
 
 
-def _vencida(modelo):
-    return or_(modelo.nfstock_proxima_tentativa_em.is_(None), modelo.nfstock_proxima_tentativa_em <= _agora())
-
-
-async def _proxima(session: AsyncSession, modelo, *, enviar: bool):
-    xml = getattr(modelo, _XML[modelo])
+async def _proxima(session: AsyncSession, alvo: Alvo, *, enviar: bool):
+    modelo, p = alvo.modelo, alvo.prefixo
+    status = getattr(modelo, f"{p}_status")
+    proxima = getattr(modelo, f"{p}_proxima_tentativa_em")
     condicoes = [
-        modelo.status == StatusEmissao.autorizada,
+        modelo.status == alvo.status_nota,
         Empresa.nfstock_token_cifrado.is_not(None),
-        _vencida(modelo),
+        or_(proxima.is_(None), proxima <= _agora()),
     ]
     if enviar:
         condicoes += [
-            xml.is_not(None), modelo.nfstock_status.is_(None),
+            getattr(modelo, alvo.xml).is_not(None), status.is_(None),
             getattr(modelo, _CRIACAO[modelo]) >= Empresa.nfstock_ativo_desde,
         ]
+        if p != "nfstock":
+            # O cancelamento so segue depois que a propria nota foi aceita la.
+            condicoes.append(modelo.nfstock_status == "confirmado")
     else:
-        condicoes.append(modelo.nfstock_status == "enviado")
+        condicoes.append(status == "enviado")
     stmt = (
         select(modelo, Empresa)
         .join(Empresa, Empresa.id == modelo.empresa_id)
@@ -81,32 +100,36 @@ async def _proxima(session: AsyncSession, modelo, *, enviar: bool):
     return (await session.execute(stmt)).first()
 
 
+def _cliente(token: str, base_url: str | None, transport) -> NfstockClient:
+    return NfstockClient(token, transport=transport, **({"base_url": base_url} if base_url else {}))
+
+
 async def processar_um_envio_nfstock(
-    session: AsyncSession, modelo, settings: Settings | None = None, base_url: str | None = None, transport=None,
+    session: AsyncSession, alvo: Alvo, settings: Settings | None = None, base_url: str | None = None, transport=None,
 ) -> bool:
-    """Envia uma nota autorizada ainda nao enviada. True se mexeu em alguma."""
+    """Envia um documento ainda nao enviado. True se mexeu em algum."""
     settings = settings or get_settings()
-    achado = await _proxima(session, modelo, enviar=True)
+    achado = await _proxima(session, alvo, enviar=True)
     if achado is None:
         return False
     nota, empresa = achado
+    p = alvo.prefixo
     token = _token(empresa, settings)
     if token is None:
-        nota.nfstock_status = "erro"
-        nota.nfstock_erro = "token do NFstock cifrado com outra FERNET_KEY (cadastre o token de novo)"
+        setattr(nota, f"{p}_status", "erro")
+        setattr(nota, f"{p}_erro", "token do NFstock cifrado com outra FERNET_KEY (cadastre o token de novo)")
         await session.commit()
         return True
-    kwargs = {"transport": transport, **({"base_url": base_url} if base_url else {})}
-    cliente = NfstockClient(token, **kwargs)
+    cliente = _cliente(token, base_url, transport)
     try:
-        nota.nfstock_arquivo_id = await cliente.enviar_xml(bytes(getattr(nota, _XML[modelo])))
-        nota.nfstock_status = "enviado"
-        nota.nfstock_erro = None
-        nota.nfstock_tentativas = 0
-        nota.nfstock_proxima_tentativa_em = _agora() + _INTERVALO_CONSULTA
+        setattr(nota, f"{p}_arquivo_id", await cliente.enviar_xml(bytes(getattr(nota, alvo.xml))))
+        setattr(nota, f"{p}_status", "enviado")
+        setattr(nota, f"{p}_erro", None)
+        setattr(nota, f"{p}_tentativas", 0)
+        setattr(nota, f"{p}_proxima_tentativa_em", _agora() + _INTERVALO_CONSULTA)
     except NfstockError as exc:
-        logger.warning("envio ao NFstock da nota %s falhou: %s %s", nota.id, exc, exc.body or "")
-        _falhar(nota, f"{exc} {exc.body or ''}".strip())
+        logger.warning("envio ao NFstock da nota %s (%s) falhou: %s %s", nota.id, p, exc, exc.body or "")
+        _falhar(nota, alvo, f"{exc} {exc.body or ''}".strip())
     finally:
         await cliente.close()
     await session.commit()
@@ -114,38 +137,38 @@ async def processar_um_envio_nfstock(
 
 
 async def processar_uma_confirmacao_nfstock(
-    session: AsyncSession, modelo, settings: Settings | None = None, base_url: str | None = None, transport=None,
+    session: AsyncSession, alvo: Alvo, settings: Settings | None = None, base_url: str | None = None, transport=None,
 ) -> bool:
-    """Consulta o processamento de uma nota ja enviada. True se mexeu em alguma."""
+    """Consulta o processamento de um documento ja enviado. True se mexeu em algum."""
     settings = settings or get_settings()
-    achado = await _proxima(session, modelo, enviar=False)
+    achado = await _proxima(session, alvo, enviar=False)
     if achado is None:
         return False
     nota, empresa = achado
+    p = alvo.prefixo
     token = _token(empresa, settings)
     if token is None:
-        nota.nfstock_status = "erro"
-        nota.nfstock_erro = "token do NFstock cifrado com outra FERNET_KEY (cadastre o token de novo)"
+        setattr(nota, f"{p}_status", "erro")
+        setattr(nota, f"{p}_erro", "token do NFstock cifrado com outra FERNET_KEY (cadastre o token de novo)")
         await session.commit()
         return True
-    kwargs = {"transport": transport, **({"base_url": base_url} if base_url else {})}
-    cliente = NfstockClient(token, **kwargs)
+    cliente = _cliente(token, base_url, transport)
     try:
-        resposta = await cliente.consultar(nota.nfstock_arquivo_id)
+        resposta = await cliente.consultar(getattr(nota, f"{p}_arquivo_id"))
         situacao = (resposta.get("status") or "").strip()
         if situacao == "Uploaded":
-            nota.nfstock_status = "confirmado"
-            nota.nfstock_erro = None
-            nota.nfstock_proxima_tentativa_em = None
+            setattr(nota, f"{p}_status", "confirmado")
+            setattr(nota, f"{p}_erro", None)
+            setattr(nota, f"{p}_proxima_tentativa_em", None)
         elif situacao == "Com Erro":
-            nota.nfstock_status = "erro"
-            nota.nfstock_erro = (resposta.get("log") or "NFstock recusou o arquivo").strip()[:2000]
-            nota.nfstock_proxima_tentativa_em = None
+            setattr(nota, f"{p}_status", "erro")
+            setattr(nota, f"{p}_erro", (resposta.get("log") or "NFstock recusou o arquivo").strip()[:2000])
+            setattr(nota, f"{p}_proxima_tentativa_em", None)
         else:
-            _falhar(nota, f"NFstock ainda sem resultado (status '{situacao}')")
+            _falhar(nota, alvo, f"NFstock ainda sem resultado (status '{situacao}')")
     except NfstockError as exc:
-        logger.warning("consulta ao NFstock da nota %s falhou: %s %s", nota.id, exc, exc.body or "")
-        _falhar(nota, f"{exc} {exc.body or ''}".strip())
+        logger.warning("consulta ao NFstock da nota %s (%s) falhou: %s %s", nota.id, p, exc, exc.body or "")
+        _falhar(nota, alvo, f"{exc} {exc.body or ''}".strip())
     finally:
         await cliente.close()
     await session.commit()
@@ -153,9 +176,9 @@ async def processar_uma_confirmacao_nfstock(
 
 
 async def processar_envio_e_confirmacao_nfstock(session: AsyncSession) -> bool:
-    """Um passo da fila para NFS-e e NF-e/NFC-e (usado pelo loop do worker)."""
+    """Um passo da fila para todos os documentos (usado pelo loop do worker)."""
     mexeu = False
-    for modelo in (EmissaoNfe, Emissao):
-        mexeu |= await processar_um_envio_nfstock(session, modelo)
-        mexeu |= await processar_uma_confirmacao_nfstock(session, modelo)
+    for alvo in ALVOS:
+        mexeu |= await processar_um_envio_nfstock(session, alvo)
+        mexeu |= await processar_uma_confirmacao_nfstock(session, alvo)
     return mexeu

@@ -686,5 +686,13 @@ async def reenviar_nfstock_com_erro(
                 nfstock_arquivo_id=None,
             )
         )
+    await session.execute(
+        update(EmissaoNfe).where(
+            EmissaoNfe.empresa_id == contexto.empresa_id, EmissaoNfe.nfstock_cancel_status == "erro",
+        ).values(
+            nfstock_cancel_status=None, nfstock_cancel_tentativas=0, nfstock_cancel_erro=None,
+            nfstock_cancel_proxima_tentativa_em=None, nfstock_cancel_arquivo_id=None,
+        )
+    )
     await session.commit()
     return await _situacao_nfstock(session, await session.get(Empresa, contexto.empresa_id))

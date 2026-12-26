@@ -546,6 +546,12 @@ class EmissaoNfe(Base):
     nfstock_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
     nfstock_tentativas: Mapped[int] = mapped_column(default=0, server_default="0", nullable=False)
     nfstock_proxima_tentativa_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Mesmo controle de envio, para o evento de cancelamento (xml_cancelamento).
+    nfstock_cancel_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    nfstock_cancel_arquivo_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    nfstock_cancel_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    nfstock_cancel_tentativas: Mapped[int] = mapped_column(default=0, server_default="0", nullable=False)
+    nfstock_cancel_proxima_tentativa_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ItemEmissaoNfe(Base):

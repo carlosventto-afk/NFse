@@ -13,7 +13,7 @@ from app.crypto import cifrar
 from app.db import get_db
 from app.main import app
 from app.models import Emissao, EmissaoNfe, OrigemEmissao, PapelUsuario, StatusEmissao
-from app.nfstock import MAX_TENTATIVAS, processar_um_envio_nfstock, processar_uma_confirmacao_nfstock
+from app.nfstock import CANCELAMENTO_NFE, MAX_TENTATIVAS, NOTA_NFE, NOTA_NFSE, processar_um_envio_nfstock, processar_uma_confirmacao_nfstock
 from app.security import criar_token
 from tests.apoio import criar_empresa_titular
 
@@ -86,19 +86,19 @@ async def test_envia_nfe_autorizada_e_depois_confirma(db_session):
     await db_session.commit()
     estado = {}
 
-    assert await processar_um_envio_nfstock(db_session, EmissaoNfe, transport=_transporte(estado))
+    assert await processar_um_envio_nfstock(db_session, NOTA_NFE, transport=_transporte(estado))
     await db_session.refresh(nota)
     assert (nota.nfstock_status, nota.nfstock_arquivo_id) == ("enviado", "arq-1")
     assert estado["xml"] == b"<nfeProc/>"
 
     # Ainda dentro do intervalo de consulta: nada a confirmar.
-    assert not await processar_uma_confirmacao_nfstock(db_session, EmissaoNfe, transport=_transporte(estado))
+    assert not await processar_uma_confirmacao_nfstock(db_session, NOTA_NFE, transport=_transporte(estado))
     nota.nfstock_proxima_tentativa_em = datetime.now(timezone.utc) - timedelta(seconds=1)
     await db_session.commit()
-    assert await processar_uma_confirmacao_nfstock(db_session, EmissaoNfe, transport=_transporte(estado))
+    assert await processar_uma_confirmacao_nfstock(db_session, NOTA_NFE, transport=_transporte(estado))
     await db_session.refresh(nota)
     assert nota.nfstock_status == "confirmado"
-    assert not await processar_um_envio_nfstock(db_session, EmissaoNfe, transport=_transporte(estado))
+    assert not await processar_um_envio_nfstock(db_session, NOTA_NFE, transport=_transporte(estado))
 
 
 @pytest.mark.asyncio
@@ -111,7 +111,7 @@ async def test_envia_nfse_pelo_xml_nfse(db_session):
     db_session.add(nota)
     await db_session.commit()
     estado = {}
-    assert await processar_um_envio_nfstock(db_session, Emissao, transport=_transporte(estado))
+    assert await processar_um_envio_nfstock(db_session, NOTA_NFSE, transport=_transporte(estado))
     assert estado["xml"] == b"<NFSe/>"
 
 
@@ -123,7 +123,7 @@ async def test_nfstock_recusa_o_xml_marca_erro_sem_repetir(db_session):
     await db_session.commit()
     resposta = {"status": "Com Erro", "log": "Erro de Schema"}
     assert await processar_uma_confirmacao_nfstock(
-        db_session, EmissaoNfe, transport=_transporte({}, status_consulta=resposta))
+        db_session, NOTA_NFE, transport=_transporte({}, status_consulta=resposta))
     await db_session.refresh(nota)
     assert (nota.nfstock_status, nota.nfstock_erro) == ("erro", "Erro de Schema")
 
@@ -134,17 +134,17 @@ async def test_falha_de_rede_agenda_retentativa_e_desiste_no_limite(db_session):
     nota = _nfe(empresa)
     db_session.add(nota)
     await db_session.commit()
-    assert await processar_um_envio_nfstock(db_session, EmissaoNfe, transport=_transporte({}, falha_storage=500))
+    assert await processar_um_envio_nfstock(db_session, NOTA_NFE, transport=_transporte({}, falha_storage=500))
     await db_session.refresh(nota)
     assert nota.nfstock_status is None and nota.nfstock_tentativas == 1
     assert nota.nfstock_proxima_tentativa_em > datetime.now(timezone.utc)
     # Backoff vigente: nao tenta de novo ainda.
-    assert not await processar_um_envio_nfstock(db_session, EmissaoNfe, transport=_transporte({}))
+    assert not await processar_um_envio_nfstock(db_session, NOTA_NFE, transport=_transporte({}))
 
     nota.nfstock_tentativas = MAX_TENTATIVAS - 1
     nota.nfstock_proxima_tentativa_em = None
     await db_session.commit()
-    await processar_um_envio_nfstock(db_session, EmissaoNfe, transport=_transporte({}, falha_storage=500))
+    await processar_um_envio_nfstock(db_session, NOTA_NFE, transport=_transporte({}, falha_storage=500))
     await db_session.refresh(nota)
     assert nota.nfstock_status == "erro"
 
@@ -158,7 +158,31 @@ async def test_ignora_nota_antiga_nao_autorizada_e_empresa_sem_token(db_session)
     outra, _ = await criar_empresa_titular(db_session, cnpj="99999999000191", email_titular="o@t.com")
     db_session.add(_nfe(outra, numero=3))
     await db_session.commit()
-    assert not await processar_um_envio_nfstock(db_session, EmissaoNfe, transport=_transporte({}))
+    assert not await processar_um_envio_nfstock(db_session, NOTA_NFE, transport=_transporte({}))
+
+
+@pytest.mark.asyncio
+async def test_cancelamento_so_vai_depois_da_nota_confirmada(db_session):
+    empresa = await _empresa_ligada(db_session)
+    nota = _nfe(empresa, status=StatusEmissao.cancelada, xml_cancelamento=b"<procEventoNFe/>")
+    db_session.add(nota)
+    await db_session.commit()
+    estado = {}
+    # A nota em si nunca chegou la: o evento espera.
+    assert not await processar_um_envio_nfstock(db_session, CANCELAMENTO_NFE, transport=_transporte(estado))
+    nota.nfstock_status = "confirmado"
+    await db_session.commit()
+    assert await processar_um_envio_nfstock(db_session, CANCELAMENTO_NFE, transport=_transporte(estado))
+    await db_session.refresh(nota)
+    assert estado["xml"] == b"<procEventoNFe/>"
+    assert (nota.nfstock_cancel_status, nota.nfstock_cancel_arquivo_id) == ("enviado", "arq-1")
+    nota.nfstock_cancel_proxima_tentativa_em = datetime.now(timezone.utc) - timedelta(seconds=1)
+    await db_session.commit()
+    assert await processar_uma_confirmacao_nfstock(db_session, CANCELAMENTO_NFE, transport=_transporte(estado))
+    await db_session.refresh(nota)
+    assert nota.nfstock_cancel_status == "confirmado"
+    # A nota original nao e reenviada por estar cancelada.
+    assert not await processar_um_envio_nfstock(db_session, NOTA_NFE, transport=_transporte(estado))
 
 
 async def _yield_session(session):
