@@ -474,6 +474,26 @@ class Produto(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
 
 
+class FormaPagamento(Base):
+    """Forma de pagamento cadastrada pela empresa para NF-e/NFC-e (tPag).
+
+    cnpj_credenciadora e bandeira (tBand) so existem para cartao (03/04) e
+    saem no grupo <card> do XML quando os dois estao preenchidos."""
+    __tablename__ = "formas_pagamento"
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "nome", name="uq_forma_pagamento_empresa_nome"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    empresa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("empresas.id"), nullable=False)
+    nome: Mapped[str] = mapped_column(String(60), nullable=False)
+    codigo_tpag: Mapped[str] = mapped_column(String(2), nullable=False)
+    cnpj_credenciadora: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    bandeira: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    ativo: Mapped[bool] = mapped_column(default=True, server_default="true", nullable=False)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
+
+
 class EmissaoNfe(Base):
     __tablename__ = "emissoes_nfe"
     __table_args__ = (

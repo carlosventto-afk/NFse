@@ -523,6 +523,74 @@ FORMAS_PAGAMENTO_NFE = {
 }
 
 
+BANDEIRAS_CARTAO = {
+    "01": "Visa", "02": "Mastercard", "03": "American Express", "04": "Sorocred", "05": "Diners Club",
+    "06": "Elo", "07": "Hipercard", "08": "Aura", "09": "Cabal", "99": "Outros",
+}
+
+
+class FormaPagamentoIn(BaseModel):
+    nome: str = Field(min_length=2, max_length=60)  # limites do xPag
+    codigo_tpag: str
+    cnpj_credenciadora: str | None = None
+    bandeira: str | None = None
+
+    @field_validator("nome")
+    @classmethod
+    def nome_sem_espacos_nas_pontas(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 2:
+            raise ValueError("nome deve ter pelo menos 2 caracteres")
+        return v
+
+    @field_validator("codigo_tpag")
+    @classmethod
+    def tpag_valido(cls, v: str) -> str:
+        if v not in FORMAS_PAGAMENTO_NFE:
+            raise ValueError("codigo_tpag fora da tabela de meios de pagamento")
+        return v
+
+    @field_validator("cnpj_credenciadora", mode="before")
+    @classmethod
+    def cnpj_so_digitos(cls, v):
+        if isinstance(v, str):
+            v = _somente_digitos(v)
+            return v or None
+        return v
+
+    @field_validator("bandeira", mode="before")
+    @classmethod
+    def bandeira_vazia_vira_nula(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
+
+    @model_validator(mode="after")
+    def dados_de_cartao(self) -> "FormaPagamentoIn":
+        if self.cnpj_credenciadora is not None and len(self.cnpj_credenciadora) != 14:
+            raise ValueError("cnpj_credenciadora deve ter 14 digitos")
+        if self.bandeira is not None and self.bandeira not in BANDEIRAS_CARTAO:
+            raise ValueError("bandeira fora da tabela tBand")
+        if (self.cnpj_credenciadora is None) != (self.bandeira is None):
+            raise ValueError("cnpj_credenciadora e bandeira devem ser informados juntos")
+        if self.bandeira is not None and self.codigo_tpag not in ("03", "04"):
+            raise ValueError("CNPJ da credenciadora e bandeira so valem para cartao de credito ou debito")
+        return self
+
+
+class FormaPagamentoAtualizarIn(FormaPagamentoIn):
+    ativo: bool = True
+
+
+class FormaPagamentoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    nome: str
+    codigo_tpag: str
+    cnpj_credenciadora: str | None
+    bandeira: str | None
+    ativo: bool
+
+
 class EmissaoNfeIn(BaseModel):
     # 55 = NF-e; 65 = NFC-e (cupom ao consumidor final, cliente opcional).
     modelo: int = 55
