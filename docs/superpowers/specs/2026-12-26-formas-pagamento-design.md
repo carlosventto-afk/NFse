@@ -22,8 +22,9 @@ que alimente a emissão de NF-e e NFC-e conforme o layout, e sirva de informaç�
   (2 dígitos, validado contra `FORMAS_PAGAMENTO_NFE`), `cnpj_credenciadora` (14 dígitos,
   opcional, só 03/04), `bandeira` (código `tBand` 2 dígitos, opcional, só 03/04),
   `ativo`. Único por (`empresa_id`, `nome`). CNPJ e bandeira só valem juntos.
-- Padrões: a migração cria Dinheiro, Crédito, Débito, PIX, Boleto e Outros para cada
-  empresa existente; a criação de empresa nova faz o mesmo. Assim a emissão nunca fica sem opção.
+- Padrões: Dinheiro, Crédito, Débito, PIX, Boleto e Outros são criados na primeira
+  listagem de cada empresa (idempotente), cobrindo empresas existentes e novas sem
+  tocar nos caminhos de criação. Assim a emissão nunca fica sem opção.
 - API `/api/formas-pagamento` (listar, criar, editar, ativar/inativar), isolada por
   empresa como `produtos`.
 - Emissão: o corpo passa a aceitar `forma_pagamento_id`; o backend resolve e grava na
