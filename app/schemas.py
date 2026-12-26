@@ -600,6 +600,8 @@ class EmissaoNfeIn(BaseModel):
     indicador_presenca: int = Field(default=9)
     modalidade_frete: int = Field(default=9)
     forma_pagamento: str = Field(default="17")
+    # Forma cadastrada pela empresa: quando informada, prevalece sobre forma_pagamento.
+    forma_pagamento_id: uuid.UUID | None = None
     informacoes_complementares: str | None = Field(default=None, max_length=5000)
     # Rascunho de onde a nota veio: e apagado junto com a criacao da emissao.
     rascunho_id: uuid.UUID | None = None
@@ -734,6 +736,9 @@ class EmissaoNfeOut(BaseModel):
     indicador_presenca: int = 9
     modalidade_frete: int = 9
     forma_pagamento: str = "17"
+    nome_pagamento: str | None = None
+    cnpj_credenciadora: str | None = None
+    bandeira_pagamento: str | None = None
     informacoes_complementares: str | None = None
     autorizada_em: datetime | None = None
     protocolo_cancelamento: str | None = None

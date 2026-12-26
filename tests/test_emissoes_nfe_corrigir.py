@@ -192,3 +192,20 @@ async def test_corrigir_nfe_criada_ha_mais_de_29_dias_devolve_409(db_session):
 
     assert resposta.status_code == 409
     assert "30 dias" in resposta.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_corrigir_com_forma_cadastrada_atualiza_a_copia(db_session):
+    from tests.test_emissoes_nfe_endpoint import _criar_forma
+    empresa, token, cliente, produto, nota = await _cenario(db_session)
+    forma = await _criar_forma(db_session, empresa)
+
+    resposta = await _requisitar(
+        db_session, "PUT", f"/api/emissoes-nfe/{nota.id}", token,
+        json=_corpo(cliente, produto, forma_pagamento_id=str(forma.id)),
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert (corpo["forma_pagamento"], corpo["nome_pagamento"], corpo["bandeira_pagamento"]) == (
+        "03", "Cartão Stone crédito", "02")

@@ -1,4 +1,5 @@
 import functools
+import uuid
 from decimal import Decimal
 
 import pytest
@@ -542,3 +543,70 @@ async def test_teste_de_conexao_devolve_o_status_da_sefaz(db_session, monkeypatc
     }
     uf, ambiente = cliente_falso.status_servico.call_args.args
     assert (uf, ambiente.value, cliente_falso.status_servico.call_args.kwargs["c_uf"]) == ("PA", "homologacao", "15")
+
+
+# --- forma de pagamento cadastrada -------------------------------------------
+
+
+async def _criar_forma(db_session, empresa, **overrides):
+    from app.models import FormaPagamento
+    dados = dict(
+        empresa_id=empresa.id, nome="Cartão Stone crédito", codigo_tpag="03",
+        cnpj_credenciadora="11222333000181", bandeira="02",
+    )
+    dados.update(overrides)
+    forma = FormaPagamento(**dados)
+    db_session.add(forma)
+    await db_session.commit()
+    await db_session.refresh(forma)
+    return forma
+
+
+async def _emitir_com_forma(db_session, token, cliente, produto, forma_id):
+    return await _requisitar(
+        db_session, "POST", "/api/emissoes-nfe", token,
+        json={"cliente_id": str(cliente.id), "itens": [{"produto_id": str(produto.id), "quantidade": "1"}],
+              "forma_pagamento_id": str(forma_id)},
+    )
+
+
+async def _cliente_e_produto(db_session, empresa):
+    return (await _criar_cliente(db_session, empresa),
+            await _criar_produto(db_session, empresa, valor_unitario_padrao=Decimal("10")))
+
+
+@pytest.mark.asyncio
+async def test_criar_emissao_com_forma_cadastrada_grava_a_copia(db_session):
+    empresa, token = await criar_empresa_e_token(db_session)
+    forma = await _criar_forma(db_session, empresa)
+
+    cliente, produto = await _cliente_e_produto(db_session, empresa)
+
+    resposta = await _emitir_com_forma(db_session, token, cliente, produto, forma.id)
+
+    assert resposta.status_code == 201, resposta.text
+    corpo = resposta.json()
+    assert (corpo["forma_pagamento"], corpo["nome_pagamento"]) == ("03", "Cartão Stone crédito")
+    assert (corpo["cnpj_credenciadora"], corpo["bandeira_pagamento"]) == ("11222333000181", "02")
+
+    # editar o cadastro depois nao muda a nota ja gravada
+    forma.nome, forma.bandeira = "Outro nome", "01"
+    await db_session.commit()
+    emissao = await db_session.get(EmissaoNfe, uuid.UUID(corpo["id"]))
+    await db_session.refresh(emissao)
+    assert (emissao.nome_pagamento, emissao.bandeira_pagamento) == ("Cartão Stone crédito", "02")
+
+
+@pytest.mark.asyncio
+async def test_forma_de_outra_empresa_ou_inativa_da_422(db_session):
+    empresa, token = await criar_empresa_e_token(db_session)
+    outra, _ = await criar_empresa_e_token(db_session, cnpj="98765432000100", email="b@teste.com")
+    alheia = await _criar_forma(db_session, outra)
+    inativa = await _criar_forma(db_session, empresa, nome="Antiga", ativo=False)
+
+    cliente, produto = await _cliente_e_produto(db_session, empresa)
+
+    for forma in (alheia, inativa):
+        resposta = await _emitir_com_forma(db_session, token, cliente, produto, forma.id)
+        assert resposta.status_code == 422, resposta.text
+        assert "Forma de pagamento" in resposta.json()["detail"]

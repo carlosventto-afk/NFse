@@ -421,6 +421,16 @@ def test_dados_da_operacao_e_origem_do_produto_vao_para_a_nota():
     assert (data.itens[0].origem, data.itens[0].gtin) == (2, "7891234567895")
 
 
+def test_forma_de_pagamento_cadastrada_vai_para_a_nota():
+    from app.adapters.nfe_builder import DadosOperacao
+    data = _montar(_empresa(), _cliente(), _produto(), operacao=DadosOperacao(
+        forma_pagamento="03", nome_pagamento="Cartão Stone crédito",
+        cnpj_credenciadora="11222333000181", bandeira_pagamento="02",
+    ))
+    assert (data.pag_nome, data.pag_cnpj_credenciadora, data.pag_bandeira) == (
+        "Cartão Stone crédito", "11222333000181", "02")
+
+
 def test_uf_que_nao_bate_com_o_municipio_recusa():
     cliente_ = _cliente(uf="SP")
     cliente_.municipio_ibge = "1501402"  # Belém/PA

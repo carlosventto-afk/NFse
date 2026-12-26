@@ -23,7 +23,9 @@ from app.crypto import decifrar
 from app.danfe_nfce import gerar_danfe_nfce
 from app.danfe_nfe import gerar_danfe_fallback
 from app.db import get_db
-from app.models import Cliente, EmissaoNfe, Empresa, ItemEmissaoNfe, Produto, RascunhoNfe, StatusEmissao
+from app.models import (
+    Cliente, EmissaoNfe, Empresa, FormaPagamento, ItemEmissaoNfe, Produto, RascunhoNfe, StatusEmissao,
+)
 from app.numeracao import reservar_proximo_numero_nfce, reservar_proximo_numero_nfe
 from app.schemas import (
     VALOR_MAXIMO, CancelarEmissaoNfeIn, EmissaoNfeIn, EmissaoNfeOut, ItemEmissaoNfeOut, StatusSefazOut,
@@ -108,6 +110,21 @@ async def testar_conexao_sefaz(
         **base, em_operacao=resposta.em_operacao, codigo=resposta.c_stat,
         mensagem=resposta.x_motivo or "SEFAZ não informou o motivo",
     )
+
+
+async def resolver_forma_pagamento(
+    session: AsyncSession, empresa_id: uuid.UUID, dados: EmissaoNfeIn,
+) -> dict:
+    """Colunas de pagamento da emissao. Com `forma_pagamento_id`, copia os dados
+    da forma ativa da empresa; sem ele, so o codigo tPag enviado."""
+    if dados.forma_pagamento_id is None:
+        return {"forma_pagamento": dados.forma_pagamento, "nome_pagamento": None,
+                "cnpj_credenciadora": None, "bandeira_pagamento": None}
+    forma = await session.get(FormaPagamento, dados.forma_pagamento_id)
+    if forma is None or forma.empresa_id != empresa_id or not forma.ativo:
+        raise HTTPException(status_code=422, detail="Forma de pagamento não encontrada ou inativa")
+    return {"forma_pagamento": forma.codigo_tpag, "nome_pagamento": forma.nome,
+            "cnpj_credenciadora": forma.cnpj_credenciadora, "bandeira_pagamento": forma.bandeira}
 
 
 async def _validar_pedido(
@@ -201,6 +218,7 @@ async def criar_emissao_nfe(
                 ),
             )
     cliente, itens_resolvidos = await _validar_pedido(session, contexto.empresa_id, dados)
+    pagamento = await resolver_forma_pagamento(session, contexto.empresa_id, dados)
 
     # So reserva o numero depois de validar tudo -- nada de queimar numero
     # numa requisicao que vai ser recusada.
@@ -216,8 +234,8 @@ async def criar_emissao_nfe(
         natureza_operacao=dados.natureza_operacao.strip().upper(),
         indicador_presenca=dados.indicador_presenca,
         modalidade_frete=dados.modalidade_frete,
-        forma_pagamento=dados.forma_pagamento,
         informacoes_complementares=(dados.informacoes_complementares or "").strip() or None,
+        **pagamento,
     )
     session.add(emissao)
     await session.flush()
@@ -425,12 +443,14 @@ async def corrigir_emissao_nfe(
     if dados.modelo != emissao.modelo:
         raise HTTPException(status_code=422, detail="Não é possível trocar o modelo da nota ao corrigir")
     cliente, itens_resolvidos = await _validar_pedido(session, contexto.empresa_id, dados)
+    pagamento = await resolver_forma_pagamento(session, contexto.empresa_id, dados)
 
     emissao.cliente_id = cliente.id if cliente else None
     emissao.natureza_operacao = dados.natureza_operacao.strip().upper()
     emissao.indicador_presenca = dados.indicador_presenca
     emissao.modalidade_frete = dados.modalidade_frete
-    emissao.forma_pagamento = dados.forma_pagamento
+    for campo, valor in pagamento.items():
+        setattr(emissao, campo, valor)
     emissao.informacoes_complementares = (dados.informacoes_complementares or "").strip() or None
     for antigo in (await session.execute(
         select(ItemEmissaoNfe).where(ItemEmissaoNfe.emissao_nfe_id == emissao.id)

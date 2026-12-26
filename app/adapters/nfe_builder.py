@@ -55,6 +55,9 @@ class DadosOperacao:
     indicador_presenca: int = 9
     modalidade_frete: int = 9
     forma_pagamento: str = "17"
+    nome_pagamento: str | None = None
+    cnpj_credenciadora: str | None = None
+    bandeira_pagamento: str | None = None
     informacoes_complementares: str | None = None
 
 
@@ -338,6 +341,9 @@ def montar_nfe_data(
         ind_pres=operacao.indicador_presenca,
         mod_frete=operacao.modalidade_frete,
         forma_pagamento=operacao.forma_pagamento,
+        pag_nome=operacao.nome_pagamento,
+        pag_cnpj_credenciadora=operacao.cnpj_credenciadora,
+        pag_bandeira=operacao.bandeira_pagamento,
         informacoes_complementares=operacao.informacoes_complementares,
         responsavel_tecnico=responsavel_tecnico,
         modelo=modelo,

@@ -550,6 +550,11 @@ class EmissaoNfe(Base):
     modalidade_frete: Mapped[int] = mapped_column(default=9, server_default="9", nullable=False)
     # tPag (meio de pagamento): 01 dinheiro, 03 credito, 04 debito, 15 boleto, 17 PIX, 99 outros.
     forma_pagamento: Mapped[str] = mapped_column(String(2), default="17", server_default="17", nullable=False)
+    # Copia da forma cadastrada no momento da emissao (editar o cadastro depois
+    # nao altera a nota): nome (xPag do tPag 99) e dados do <card>.
+    nome_pagamento: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    cnpj_credenciadora: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    bandeira_pagamento: Mapped[str | None] = mapped_column(String(2), nullable=True)
     informacoes_complementares: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Quando a SEFAZ autorizou -- o cancelamento tem prazo contado daqui.
     autorizada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
