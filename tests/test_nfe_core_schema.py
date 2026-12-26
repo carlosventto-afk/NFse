@@ -96,6 +96,37 @@ def test_cartao_leva_grupo_card_nao_integrado(forma):
     assert validar_nfe(sign_nfe(xml, _pfx_teste_base64(), "senha123")) == []
 
 
+def _det_pag(xml: bytes):
+    return etree.fromstring(xml).find(f".//{{{NFE_NS}}}detPag")
+
+
+def test_cartao_cadastrado_vai_como_integrado():
+    xml = build_nfe_xml(nfe_data(
+        forma_pagamento="03", pag_cnpj_credenciadora="11222333000181", pag_bandeira="02",
+    ))
+    card = _det_pag(xml).find(f"{{{NFE_NS}}}card")
+    assert [etree.QName(f).localname for f in card] == ["tpIntegra", "CNPJ", "tBand"]
+    assert (card[0].text, card[1].text, card[2].text) == ("1", "11222333000181", "02")
+    assert validar_nfe(sign_nfe(xml, _pfx_teste_base64(), "senha123")) == []
+
+
+def test_cartao_com_so_um_dos_dados_cai_em_nao_integrado():
+    xml = build_nfe_xml(nfe_data(forma_pagamento="04", pag_cnpj_credenciadora="11222333000181"))
+    card = _det_pag(xml).find(f"{{{NFE_NS}}}card")
+    assert [(etree.QName(f).localname, f.text) for f in card] == [("tpIntegra", "2")]
+
+
+def test_pagamento_outros_usa_nome_cadastrado_como_xpag():
+    xml = build_nfe_xml(nfe_data(forma_pagamento="99", pag_nome="Vale-presente São João"))
+    assert _det_pag(xml).findtext(f"{{{NFE_NS}}}xPag") == "Vale-presente São João"
+    assert validar_nfe(sign_nfe(xml, _pfx_teste_base64(), "senha123")) == []
+
+
+def test_pagamento_outros_sem_nome_continua_outros():
+    xml = build_nfe_xml(nfe_data(forma_pagamento="99"))
+    assert _det_pag(xml).findtext(f"{{{NFE_NS}}}xPag") == "Outros"
+
+
 @pytest.mark.parametrize("forma", ["01", "15", "17", "99"])
 def test_outras_formas_nao_levam_card(forma):
     xml = build_nfe_xml(nfe_data(forma_pagamento=forma))

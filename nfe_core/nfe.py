@@ -210,6 +210,11 @@ class NfeData:
     # tPag (tabela de meios de pagamento): 01 dinheiro, 03 crédito, 04 débito,
     # 15 boleto, 17 PIX, 99 outros...
     forma_pagamento: str = "99"
+    # Forma cadastrada: o nome vira o xPag do tPag 99; CNPJ da credenciadora e
+    # bandeira (tBand) do cartão saem no <card> quando vierem juntos.
+    pag_nome: str | None = None
+    pag_cnpj_credenciadora: str | None = None
+    pag_bandeira: str | None = None
     informacoes_complementares: str | None = None
     responsavel_tecnico: ResponsavelTecnico | None = field(default=None)
 
@@ -778,13 +783,19 @@ def build_nfe_xml(data: NfeData) -> bytes:
     forma = _digits(data.forma_pagamento).zfill(2)
     _el(det_pag, "tPag", forma)
     if forma == "99":
-        _el(det_pag, "xPag", "Outros")         # obrigatório quando tPag=99
+        _el(det_pag, "xPag", _limpo(data.pag_nome, 60) or "Outros")   # obrigatório quando tPag=99
     _el(det_pag, "vPag", _v2(v_nf))
     if forma in ("03", "04"):
-        # Rejeição 391: crédito/débito exigem o grupo <card>. tpIntegra=2 (pagamento
-        # não integrado ao sistema de automação) dispensa CNPJ da credenciadora,
-        # bandeira e autorização, que o sistema ainda não coleta.
-        _el(_el(det_pag, "card"), "tpIntegra", "2")
+        # Rejeição 391: crédito/débito exigem o grupo <card>. Com CNPJ da
+        # credenciadora e bandeira cadastrados vai integrado (1); sem eles,
+        # tpIntegra=2 (não integrado) dispensa os dois.
+        card = _el(det_pag, "card")
+        if data.pag_cnpj_credenciadora and data.pag_bandeira:
+            _el(card, "tpIntegra", "1")
+            _el(card, "CNPJ", _digits(data.pag_cnpj_credenciadora))
+            _el(card, "tBand", data.pag_bandeira)
+        else:
+            _el(card, "tpIntegra", "2")
 
     if (data.informacoes_complementares or "").strip():
         _el(_el(inf, "infAdic"), "infCpl", _limpo(data.informacoes_complementares, 5000))
