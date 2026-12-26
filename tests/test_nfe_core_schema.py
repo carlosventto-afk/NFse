@@ -86,6 +86,22 @@ def test_totais_somam_os_itens_e_o_pagamento_bate_com_a_nota():
     assert etree.fromstring(xml).findtext(f".//{{{NFE_NS}}}detPag/{{{NFE_NS}}}vPag") == "25.00"
 
 
+@pytest.mark.parametrize("forma", ["03", "04"])
+def test_cartao_leva_grupo_card_nao_integrado(forma):
+    """Rejeicao 391: credito/debito sem o grupo <card> a SEFAZ recusa a nota."""
+    xml = build_nfe_xml(nfe_data(forma_pagamento=forma))
+    det_pag = etree.fromstring(xml).find(f".//{{{NFE_NS}}}detPag")
+    assert [etree.QName(f).localname for f in det_pag] == ["tPag", "vPag", "card"]
+    assert det_pag.findtext(f"{{{NFE_NS}}}card/{{{NFE_NS}}}tpIntegra") == "2"
+    assert validar_nfe(sign_nfe(xml, _pfx_teste_base64(), "senha123")) == []
+
+
+@pytest.mark.parametrize("forma", ["01", "15", "17", "99"])
+def test_outras_formas_nao_levam_card(forma):
+    xml = build_nfe_xml(nfe_data(forma_pagamento=forma))
+    assert etree.fromstring(xml).find(f".//{{{NFE_NS}}}detPag/{{{NFE_NS}}}card") is None
+
+
 def _prod(xml: bytes, campo: str) -> str | None:
     return etree.fromstring(xml).findtext(f".//{{{NFE_NS}}}det/{{{NFE_NS}}}prod/{{{NFE_NS}}}{campo}")
 

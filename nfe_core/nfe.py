@@ -780,6 +780,11 @@ def build_nfe_xml(data: NfeData) -> bytes:
     if forma == "99":
         _el(det_pag, "xPag", "Outros")         # obrigatório quando tPag=99
     _el(det_pag, "vPag", _v2(v_nf))
+    if forma in ("03", "04"):
+        # Rejeição 391: crédito/débito exigem o grupo <card>. tpIntegra=2 (pagamento
+        # não integrado ao sistema de automação) dispensa CNPJ da credenciadora,
+        # bandeira e autorização, que o sistema ainda não coleta.
+        _el(_el(det_pag, "card"), "tpIntegra", "2")
 
     if (data.informacoes_complementares or "").strip():
         _el(_el(inf, "infAdic"), "infCpl", _limpo(data.informacoes_complementares, 5000))
