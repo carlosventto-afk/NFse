@@ -575,7 +575,7 @@ async def emitir_emissao(
     session: AsyncSession = Depends(get_db),
 ) -> Emissao:
     # Trava a linha (emissoes primeiro, depois a linha de numeracao em `empresas`,
-    # mesma ordem de pedidos_servico._travar) e relê o estado: sem isso, um
+    # mesma ordem de pedidos_servico._travar) e rele o estado: sem isso, um
     # /recusar ou /aprovar concorrente seria sobrescrito ou reservaria 2 numeros.
     emissao = await session.get(Emissao, emissao_id, with_for_update=True, populate_existing=True)
     if emissao is None or emissao.empresa_id != contexto.empresa_id:
