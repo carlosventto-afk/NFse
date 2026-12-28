@@ -17,6 +17,7 @@ import EmissaoAvulsaPage from "./pages/EmissaoAvulsaPage";
 import PainelPage from "./pages/PainelPage";
 import MonitorNfsePage from "./pages/MonitorNfsePage";
 import FormasPagamentoPage from "./pages/FormasPagamentoPage";
+import NfstockPage from "./pages/NfstockPage";
 import PedidosServicoPage from "./pages/PedidosServicoPage";
 import ProdutosPage from "./pages/ProdutosPage";
 import EmissaoNfePage from "./pages/EmissaoNfePage";
@@ -48,6 +49,7 @@ export default function App() {
               <Route path="/pedidos-servico" element={<PedidosServicoPage />} />
               <Route path="/produtos" element={<ProdutosPage />} />
               <Route path="/formas-pagamento" element={<FormasPagamentoPage />} />
+              <Route path="/nfstock" element={<NfstockPage />} />
               <Route path="/emitir-nfe" element={<RotaEmissaoNfe modelo={55} />} />
               <Route path="/emitir-nfce" element={<RotaEmissaoNfe modelo={65} />} />
               <Route path="/notas-nfe" element={<RedirecionarParaNotas documento="nfe" />} />
