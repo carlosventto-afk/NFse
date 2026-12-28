@@ -22,6 +22,7 @@ from app.danfe import gerar_danfse_fallback
 from app.db import get_db
 from app.models import AmbienteEnum, Cliente, Emissao, Empresa, OrigemEmissao, ProvedorEmissao, StatusEmissao
 from app.numeracao import reservar_proximo_numero
+from app.pedidos_servico import criar_pedido_servico, garantir_numero
 from app.periodo import FUSO_BRT, fim_do_dia_brt, inicio_do_dia_brt
 from app.schemas import (
     CancelarEmissaoIn, EmissaoLoteOut, EmissaoManualIn, EmissaoOut, EmissoesIdsIn, ExclusaoLoteOut,
@@ -91,6 +92,9 @@ async def listar_emissoes(
     stmt = select(Emissao).where(Emissao.empresa_id == contexto.empresa_id)
     if status is not None:
         stmt = stmt.where(Emissao.status == status)
+    else:
+        # Pedidos recusados ficam fora da lista padrao (so via ?status=recusado).
+        stmt = stmt.where(Emissao.status != StatusEmissao.recusado)
     # Limites ancorados em BRT: `criada_em` e timestamptz e comparar com um
     # `date` cru deixaria o Postgres converter pelo TimeZone da sessao (UTC),
     # jogando as notas do fim da noite para o dia/mes seguinte. Ver app/periodo.py.
@@ -417,15 +421,11 @@ async def _processar_csv(
         empresa = await session.get(Empresa, contexto.empresa_id)
         cliente_padrao = await _obter_ou_criar_cliente_padrao_csv(session, contexto.empresa_id)
         for nota in notas_validas:
-            serie, numero = await reservar_proximo_numero(session, contexto.empresa_id)
-            emissao = Emissao(
-                empresa_id=contexto.empresa_id,
+            await criar_pedido_servico(
+                session, empresa,
                 origem=OrigemEmissao.csv,
-                stone_charge_id=nota.stone_charge_id,
-                status=StatusEmissao.aguardando_emissao,
-                serie=serie,
-                numero=numero,
                 cliente_id=cliente_padrao.id,
+                stone_charge_id=nota.stone_charge_id,
                 descricao=(
                     f"{empresa.descricao_servico_padrao} - "
                     f"Venda: {nota.data_vencimento:%d/%m/%Y}"
@@ -440,7 +440,6 @@ async def _processar_csv(
                 dh_emi_original=nota.data_ultimo_status.replace(tzinfo=FUSO_BRT),
                 criada_por_usuario_id=contexto.usuario.id,
             )
-            session.add(emissao)
         await session.commit()
 
     valor_total = sum((nota.valor for nota in notas_validas), Decimal("0"))
@@ -592,6 +591,7 @@ async def emitir_emissao(
     # bloqueia esperando a SEFIN/Spedy responder). Limpa o erro da tentativa
     # anterior na hora -- senao ele fica preso na tela ate o worker terminar
     # de reprocessar, parecendo que a nota ainda esta com problema.
+    await garantir_numero(session, emissao)
     emissao.status = StatusEmissao.pendente
     emissao.erros = None
     # Reemissao manual sempre reinicia o contador de tentativas automaticas
@@ -618,6 +618,7 @@ async def emitir_emissoes_em_lote(
     for emissao in emissoes:
         if emissao.status not in (StatusEmissao.aguardando_emissao, StatusEmissao.rejeitada):
             continue
+        await garantir_numero(session, emissao)
         emissao.status = StatusEmissao.pendente
         emissao.erros = None
         emissao.tentativas_reemissao = 0
