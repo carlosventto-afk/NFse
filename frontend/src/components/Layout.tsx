@@ -7,7 +7,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { obterEmpresaAtiva } from "../api/empresas";
 import { obterUsuarioLogado } from "../api/auth";
-import { listarPedidos } from "../api/pedidosServico";
+import { EVENTO_PEDIDOS, listarPedidos } from "../api/pedidosServico";
 import { ambientesPorDocumento, nomeAmbiente } from "../lib/ambiente";
 import type { EmpresaAtiva } from "../api/types";
 import { normalizar } from "../lib/texto";
@@ -187,8 +187,8 @@ export default function Layout() {
         .catch(() => {});
     };
     atualizar();
-    window.addEventListener("pedidos-servico:alterado", atualizar);
-    return () => { cancelado = true; window.removeEventListener("pedidos-servico:alterado", atualizar); };
+    window.addEventListener(EVENTO_PEDIDOS, atualizar);
+    return () => { cancelado = true; window.removeEventListener(EVENTO_PEDIDOS, atualizar); };
   }, [payload?.empresa_id]);
 
   const empresaAtiva = empresas.find((e) => e.empresa_id === payload?.empresa_id);

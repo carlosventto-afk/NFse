@@ -1,6 +1,9 @@
 import { apiFetch, apiFetchJson } from "./client";
 import type { ModoEmissao, PedidoServico, ResultadoLote } from "./types";
 
+/** Evento de window disparado quando a fila de pedidos muda (atualiza o contador do menu). */
+export const EVENTO_PEDIDOS = "pedidos-servico:alterado";
+
 const BASE = "/api/pedidos-servico";
 
 export function listarPedidos(status: "aguardando" | "recusado"): Promise<PedidoServico[]> {

@@ -101,6 +101,16 @@ test("painel lateral salva cliente e descricao", async ({ page }) => {
   await expect.poll(() => capturas.patch).toEqual({ cliente_id: "c1", descricao: "Enxoval do hotel" });
 });
 
+test("salvar so a descricao nao envia cliente_id", async ({ page }) => {
+  const capturas = await abrir(page);
+  await page.getByRole("row", { name: /Pix/ }).getByRole("button", { name: "Editar" }).click();
+  await expect(page.getByLabel("Cliente")).toHaveValue("");
+  await expect(page.getByLabel("Cliente").locator("option").first()).toBeDisabled();
+  await page.getByLabel("Descrição do serviço").fill("Só descrição");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect.poll(() => capturas.patch).toEqual({ descricao: "Só descrição" });
+});
+
 test("erro 409 do PATCH aparece em texto", async ({ page }) => {
   await abrir(page, { patch409: true });
   await page.getByRole("row", { name: /Débito/ }).getByRole("button", { name: "Editar" }).click();

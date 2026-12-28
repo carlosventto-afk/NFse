@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
+import { ApiError } from "../api/client";
 import {
-  aprovarPedidos, atualizarPedido, listarPedidos, obterConfiguracao, reabrirPedidos, recusarPedidos,
+  EVENTO_PEDIDOS, aprovarPedidos, atualizarPedido, listarPedidos, obterConfiguracao, reabrirPedidos, recusarPedidos,
   salvarConfiguracao,
 } from "../api/pedidosServico";
 import { listarClientes } from "../api/clientes";
@@ -11,9 +12,9 @@ import PainelLateral from "../components/PainelLateral";
 import { formatarData, formatarMoeda, plural } from "../lib/formato";
 import { CLASSES_PILULA, ROTULOS_STATUS } from "../lib/status";
 
-export const EVENTO_PEDIDOS = "pedidos-servico:alterado";
-
 type Aba = "aguardando" | "recusado";
+
+const ehClientePadrao = (nome: string | null) => !!nome && /^Cliente n[aã]o identificado/i.test(nome);
 
 const mensagemDe = (e: unknown, padrao: string) => (e instanceof Error ? e.message : padrao);
 
@@ -97,6 +98,8 @@ export default function PedidosServicoPage() {
       await carregar();
     } catch (e) {
       setErro(mensagemDe(e, falha));
+      // 409: a situação mudou por outro caminho; recarrega para refletir o estado real.
+      if (e instanceof ApiError && e.status === 409) await carregar();
     } finally {
       setOcupado(false);
     }
@@ -117,7 +120,8 @@ export default function PedidosServicoPage() {
 
   function iniciarEdicao(pedido: PedidoServico) {
     setEditando(pedido);
-    setClienteId(pedido.cliente_id ?? "");
+    // Sem cliente (ou com o cliente padrão da importação) o seletor mostra o marcador desabilitado.
+    setClienteId(pedido.cliente_id && !ehClientePadrao(pedido.cliente_nome) ? pedido.cliente_id : "");
     setDescricao(pedido.descricao ?? "");
     setErroPainel(null);
   }
@@ -128,7 +132,10 @@ export default function PedidosServicoPage() {
     setErroPainel(null);
     setSalvando(true);
     try {
-      await atualizarPedido(editando.id, { cliente_id: clienteId || null, descricao });
+      // Só envia o cliente quando a pessoa escolheu um de verdade: a API ignora null.
+      const dados: { cliente_id?: string; descricao: string } = { descricao };
+      if (clienteId && clienteId !== editando.cliente_id) dados.cliente_id = clienteId;
+      await atualizarPedido(editando.id, dados);
       setEditando(null);
       await carregar();
     } catch (e) {
@@ -268,8 +275,8 @@ export default function PedidosServicoPage() {
             <div className="form-linha">
               <label htmlFor="pedido_cliente">Cliente</label>
               <select id="pedido_cliente" value={clienteId} onChange={(e) => setClienteId(e.target.value)}>
-                <option value="">Não identificado</option>
-                {clientes.filter((c) => c.ativo).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                <option value="" disabled>Não identificado (cliente padrão)</option>
+                {clientes.filter((c) => c.ativo && !ehClientePadrao(c.nome)).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
               </select>
             </div>
             <div className="form-linha">
