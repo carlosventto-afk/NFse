@@ -316,3 +316,28 @@ export interface RascunhoNfeResumo {
 export interface RascunhoNfe extends RascunhoNfeResumo {
   dados: DadosFormNfe;
 }
+
+// Pedido de serviço (NFS-e aguardando aprovação) vindo de CSV/Stone.
+export interface PedidoServico {
+  id: string;
+  status: string;
+  valor: string;
+  descricao: string | null;
+  data_vencimento: string | null;
+  competencia: string | null;
+  produto: string | null;
+  tipo_produto: string | null;
+  bandeira: string | null;
+  codigo_autorizacao: string | null;
+  stone_charge_id: string | null;
+  cliente_id: string | null;
+  cliente_nome: string | null;
+  criada_em: string;
+}
+
+export type ModoEmissao = "manual" | "automatico";
+
+export interface ResultadoLote {
+  processadas: number;
+  puladas: number;
+}
