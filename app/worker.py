@@ -571,6 +571,7 @@ async def processar_um_cancelamento_pendente(session: AsyncSession, settings: Se
     if resultado.registrado:
         emissao.status = StatusEmissao.cancelada
         emissao.cancelada_em = datetime.now(timezone.utc)
+        emissao.xml_cancelamento = resultado.xml_evento
     else:
         emissao.status = StatusEmissao.erro_cancelamento
         emissao.erros = json.dumps(resultado.erros, ensure_ascii=False)

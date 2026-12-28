@@ -32,7 +32,7 @@ _CRIACAO = {Emissao: "criada_em", EmissaoNfe: "criado_em"}
 
 class Alvo(NamedTuple):
     """Um documento a enviar: a nota autorizada, ou o evento de cancelamento dela
-    (so NF-e/NFC-e: o XML do evento da NFS-e nao e guardado)."""
+    (NFS-e so no provedor direto/nacional: a Spedy nao devolve o XML do evento)."""
 
     modelo: type
     prefixo: str  # prefixo das colunas de controle (nfstock_ / nfstock_cancel_)
@@ -43,7 +43,8 @@ class Alvo(NamedTuple):
 NOTA_NFSE = Alvo(Emissao, "nfstock", "xml_nfse", StatusEmissao.autorizada)
 NOTA_NFE = Alvo(EmissaoNfe, "nfstock", "xml_nfe", StatusEmissao.autorizada)
 CANCELAMENTO_NFE = Alvo(EmissaoNfe, "nfstock_cancel", "xml_cancelamento", StatusEmissao.cancelada)
-ALVOS = (NOTA_NFE, NOTA_NFSE, CANCELAMENTO_NFE)
+CANCELAMENTO_NFSE = Alvo(Emissao, "nfstock_cancel", "xml_cancelamento", StatusEmissao.cancelada)
+ALVOS = (NOTA_NFE, NOTA_NFSE, CANCELAMENTO_NFE, CANCELAMENTO_NFSE)
 
 
 def _agora() -> datetime:

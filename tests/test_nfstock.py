@@ -13,7 +13,7 @@ from app.crypto import cifrar
 from app.db import get_db
 from app.main import app
 from app.models import Emissao, EmissaoNfe, OrigemEmissao, PapelUsuario, StatusEmissao
-from app.nfstock import CANCELAMENTO_NFE, MAX_TENTATIVAS, NOTA_NFE, NOTA_NFSE, processar_um_envio_nfstock, processar_uma_confirmacao_nfstock
+from app.nfstock import CANCELAMENTO_NFE, CANCELAMENTO_NFSE, MAX_TENTATIVAS, NOTA_NFE, NOTA_NFSE, processar_um_envio_nfstock, processar_uma_confirmacao_nfstock
 from app.security import criar_token
 from tests.apoio import criar_empresa_titular
 
@@ -183,6 +183,23 @@ async def test_cancelamento_so_vai_depois_da_nota_confirmada(db_session):
     assert nota.nfstock_cancel_status == "confirmado"
     # A nota original nao e reenviada por estar cancelada.
     assert not await processar_um_envio_nfstock(db_session, NOTA_NFE, transport=_transporte(estado))
+
+
+@pytest.mark.asyncio
+async def test_cancelamento_da_nfse_envia_o_xml_do_evento(db_session):
+    empresa = await _empresa_ligada(db_session)
+    nota = Emissao(
+        empresa_id=empresa.id, origem=OrigemEmissao.manual, status=StatusEmissao.cancelada,
+        descricao="x", valor=Decimal("10"), competencia=datetime.now().date(), xml_nfse=b"<NFSe/>",
+        xml_cancelamento=b"<evento/>", nfstock_status="confirmado",
+    )
+    db_session.add(nota)
+    await db_session.commit()
+    estado = {}
+    assert await processar_um_envio_nfstock(db_session, CANCELAMENTO_NFSE, transport=_transporte(estado))
+    assert estado["xml"] == b"<evento/>"
+    await db_session.refresh(nota)
+    assert nota.nfstock_cancel_status == "enviado"
 
 
 async def _yield_session(session):
