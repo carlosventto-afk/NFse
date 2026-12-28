@@ -332,3 +332,24 @@ async def test_reemitir_lote_inclui_rejeitadas_e_aguardando_emissao(db_session):
     assert rejeitada.status == StatusEmissao.pendente
     assert aguardando.status == StatusEmissao.pendente
     assert ja_autorizada.status == StatusEmissao.autorizada
+
+
+@pytest.mark.asyncio
+async def test_reemitir_nota_rejeitada_mantem_serie_e_numero(db_session):
+    empresa, titular, emissao = await _empresa_titular_e_emissao(db_session, StatusEmissao.rejeitada)
+    token = criar_token(titular, empresa_id=empresa.id, papel=PapelUsuario.admin)
+
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resposta = await client.post(
+                f"/api/emissoes/{emissao.id}/emitir",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resposta.status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+    await db_session.refresh(emissao)
+    assert (emissao.serie, emissao.numero) == ("1", 1)
