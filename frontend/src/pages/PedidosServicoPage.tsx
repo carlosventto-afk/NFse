@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
-import { ApiError } from "../api/client";
 import {
   EVENTO_PEDIDOS, aprovarPedidos, atualizarPedido, listarPedidos, obterConfiguracao, reabrirPedidos, recusarPedidos,
   salvarConfiguracao,
@@ -16,6 +15,9 @@ type Aba = "aguardando" | "recusado";
 
 const ehClientePadrao = (nome: string | null) => !!nome && /^Cliente n[aã]o identificado/i.test(nome);
 
+// A API aceita no maximo 500 ids por chamada (PedidosIdsIn).
+const TAMANHO_LOTE = 500;
+
 const mensagemDe = (e: unknown, padrao: string) => (e instanceof Error ? e.message : padrao);
 
 export default function PedidosServicoPage() {
@@ -26,7 +28,8 @@ export default function PedidosServicoPage() {
   const [recusados, setRecusados] = useState<PedidoServico[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
-  const [modo, setModo] = useState<ModoEmissao>("manual");
+  const [modo, setModo] = useState<ModoEmissao | null>(null);
+  const [modoIndisponivel, setModoIndisponivel] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -54,7 +57,7 @@ export default function PedidosServicoPage() {
 
   useEffect(() => {
     carregar();
-    obterConfiguracao().then((c) => setModo(c.modo_emissao)).catch(() => {});
+    obterConfiguracao().then((c) => setModo(c.modo_emissao)).catch(() => setModoIndisponivel(true));
     listarClientes().then(setClientes).catch(() => {});
   }, [carregar]);
 
@@ -90,17 +93,23 @@ export default function PedidosServicoPage() {
     setErro(null);
     setAviso(null);
     setOcupado(true);
+    let processadas = 0;
+    let puladas = 0;
     try {
-      const r = await acao(ids);
-      const partes = [`${plural(r.processadas, "pedido", "pedidos")} ${r.processadas === 1 ? verbo[0] : verbo[1]}`];
-      if (r.puladas > 0) partes.push(`${plural(r.puladas, "pulado", "pulados")} (já tinham mudado de situação)`);
+      for (let i = 0; i < ids.length; i += TAMANHO_LOTE) {
+        const r = await acao(ids.slice(i, i + TAMANHO_LOTE));
+        processadas += r.processadas;
+        puladas += r.puladas;
+      }
+      const partes = [`${plural(processadas, "pedido", "pedidos")} ${processadas === 1 ? verbo[0] : verbo[1]}`];
+      if (puladas > 0) partes.push(`${plural(puladas, "pulado", "pulados")} (já tinham mudado de situação)`);
       setAviso(partes.join("; "));
-      await carregar();
     } catch (e) {
-      setErro(mensagemDe(e, falha));
-      // 409: a situação mudou por outro caminho; recarrega para refletir o estado real.
-      if (e instanceof ApiError && e.status === 409) await carregar();
+      const base = mensagemDe(e, falha);
+      setErro(processadas > 0 ? `${base} (${plural(processadas, "pedido processado", "pedidos processados")} antes da falha)` : base);
     } finally {
+      // Recarrega sempre: lotes anteriores podem ter sido gravados mesmo que um posterior falhe.
+      await carregar();
       setOcupado(false);
     }
   }
@@ -156,14 +165,16 @@ export default function PedidosServicoPage() {
           <div className="form-linha">
             <label htmlFor="modo_emissao">Modo de emissão</label>
             <select
-              id="modo_emissao" value={modo} disabled={!ehAdmin}
+              id="modo_emissao" value={modo ?? ""} disabled={!ehAdmin || modo === null}
               title={ehAdmin ? undefined : "Somente administradores alteram o modo"}
               onChange={(e) => trocarModo(e.target.value as ModoEmissao)}
             >
+              {modo === null && <option value="" disabled>{modoIndisponivel ? "Indisponível" : "Carregando…"}</option>}
               <option value="manual">Manual</option>
               <option value="automatico">Automática</option>
             </select>
             <span className="ajuda">Automática: vendas novas já são emitidas. Manual: ficam aqui até você aprovar.</span>
+            {modoIndisponivel && <span className="erro" role="alert">Não foi possível carregar o modo de emissão.</span>}
           </div>
         }
       />
