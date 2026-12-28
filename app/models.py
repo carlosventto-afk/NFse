@@ -50,6 +50,7 @@ class StatusEmissao(str, enum.Enum):
     erro_cancelamento = "erro_cancelamento"
     aguardando_confirmacao = "aguardando_confirmacao"
     cancelamento_aguardando_confirmacao = "cancelamento_aguardando_confirmacao"
+    recusado = "recusado"
 
 
 class OrigemEmissao(str, enum.Enum):
@@ -156,6 +157,11 @@ class Empresa(Base):
     # Numeracao PROPRIA da NFC-e (modelo 65): serie e sequencia independentes da NF-e.
     serie_nfce: Mapped[str] = mapped_column(String(3), default="1", server_default="1", nullable=False)
     proximo_numero_nfce: Mapped[int] = mapped_column(default=1, server_default="1", nullable=False)
+    # Como os pedidos de servico vindos da Stone viram nota: "manual" (aguardam
+    # aprovacao) ou "automatico" (nascem ja pendentes, com numero reservado).
+    modo_emissao_stone: Mapped[str] = mapped_column(
+        String(12), default="manual", server_default="manual", nullable=False,
+    )
     certificado_pfx_cifrado: Mapped[str] = mapped_column(Text, nullable=False)
     certificado_senha_cifrada: Mapped[str | None] = mapped_column(Text, nullable=True)
     certificado_valido_ate: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
