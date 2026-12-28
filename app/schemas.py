@@ -3,6 +3,7 @@ import re
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -827,3 +828,44 @@ class NfstockOut(BaseModel):
     enviadas: int = 0
     confirmadas: int = 0
     com_erro: int = 0
+
+
+class PedidoServicoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    status: str
+    valor: Decimal
+    descricao: str | None
+    data_vencimento: date | None
+    competencia: date | None
+    produto: str | None
+    tipo_produto: str | None
+    bandeira: str | None
+    codigo_autorizacao: str | None
+    stone_charge_id: str | None
+    cliente_id: uuid.UUID | None
+    cliente_nome: str | None = None
+    criada_em: datetime
+
+
+class PedidoServicoAtualizarIn(BaseModel):
+    cliente_id: uuid.UUID | None = None
+    descricao: str | None = Field(default=None, min_length=1, max_length=2000)
+
+
+class PedidosIdsIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class PedidosLoteOut(BaseModel):
+    processadas: int
+    puladas: int
+
+
+class ConfiguracaoPedidosIn(BaseModel):
+    modo_emissao: Literal["manual", "automatico"]
+
+
+class ConfiguracaoPedidosOut(BaseModel):
+    modo_emissao: Literal["manual", "automatico"]
