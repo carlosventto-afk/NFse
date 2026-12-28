@@ -574,7 +574,10 @@ async def emitir_emissao(
     contexto: ContextoAutenticado = Depends(get_empresa_ativa),
     session: AsyncSession = Depends(get_db),
 ) -> Emissao:
-    emissao = await session.get(Emissao, emissao_id)
+    # Trava a linha (emissoes primeiro, depois a linha de numeracao em `empresas`,
+    # mesma ordem de pedidos_servico._travar) e relê o estado: sem isso, um
+    # /recusar ou /aprovar concorrente seria sobrescrito ou reservaria 2 numeros.
+    emissao = await session.get(Emissao, emissao_id, with_for_update=True, populate_existing=True)
     if emissao is None or emissao.empresa_id != contexto.empresa_id:
         raise HTTPException(status_code=404)
     if emissao.status not in (StatusEmissao.aguardando_emissao, StatusEmissao.rejeitada):
@@ -611,7 +614,14 @@ async def emitir_emissoes_em_lote(
     contexto: ContextoAutenticado = Depends(get_empresa_ativa),
     session: AsyncSession = Depends(get_db),
 ) -> EmissaoLoteOut:
-    stmt = select(Emissao).where(Emissao.id.in_(dados.ids), Emissao.empresa_id == contexto.empresa_id)
+    # Mesma ordem de lock de pedidos_servico._travar: emissoes por id, depois `empresas`.
+    stmt = (
+        select(Emissao)
+        .where(Emissao.id.in_(dados.ids), Emissao.empresa_id == contexto.empresa_id)
+        .order_by(Emissao.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     emissoes = list((await session.execute(stmt)).scalars().all())
 
     emitidas = 0
