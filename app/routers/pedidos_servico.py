@@ -5,6 +5,7 @@ linhas (`FOR UPDATE`, ordenadas por id) para que um duplo clique concorrente
 nao reserve dois numeros para o mesmo pedido.
 """
 import uuid
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -41,7 +42,10 @@ async def _travar(session: AsyncSession, empresa_id: uuid.UUID, ids: list[uuid.U
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    return list((await session.execute(stmt)).scalars().all())
+    travadas = list((await session.execute(stmt)).scalars().all())
+    # Lock em ordem de id (evita deadlock), mas o processamento segue a ordem
+    # da venda para que os numeros reservados acompanhem a data.
+    return sorted(travadas, key=lambda e: (e.data_vencimento or date.max, e.criada_em))
 
 
 @router.get("", response_model=list[PedidoServicoOut])
@@ -103,6 +107,14 @@ async def atualizar_pedido(
         if cliente is None or cliente.empresa_id != contexto.empresa_id:
             raise HTTPException(status_code=422, detail="Cliente invalido para esta empresa")
         pedido.cliente_id = cliente.id
+        # O envio direto monta a DPS a partir de tomador_*, nao de cliente_id:
+        # copia os dados do cliente (o cliente padrao do CSV = consumidor sem tomador).
+        if cliente.eh_padrao_csv:
+            pedido.tomador_cpf_cnpj = pedido.tomador_nome = pedido.tomador_email = None
+        else:
+            pedido.tomador_cpf_cnpj = cliente.cpf_cnpj
+            pedido.tomador_nome = cliente.nome
+            pedido.tomador_email = cliente.email
     if "descricao" in campos and dados.descricao is not None:
         pedido.descricao = dados.descricao
     await session.commit()

@@ -216,3 +216,100 @@ async def test_configuracao_valor_invalido_422(db_session):
             json={"modo_emissao": "talvez"},
         )
     assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_patch_copia_cliente_para_o_tomador_e_dps_recebe_tomador(db_session):
+    from app.adapters.dps_builder import DadosEmissao, montar_dps_data
+    from app.models import Empresa
+
+    empresa, titular = await criar_empresa_titular(db_session)
+    cliente = Cliente(empresa_id=empresa.id, nome="Maria", cpf_cnpj="98765432100", email="m@x.com")
+    db_session.add(cliente)
+    await db_session.commit()
+    pedido = await _pedido(db_session, empresa)
+    async with _cliente_http(db_session) as client:
+        r = await client.patch(
+            f"/api/pedidos-servico/{pedido.id}", headers=_auth(titular, empresa),
+            json={"cliente_id": str(cliente.id)},
+        )
+    assert r.status_code == 200
+    await db_session.refresh(pedido)
+    assert (pedido.tomador_cpf_cnpj, pedido.tomador_nome, pedido.tomador_email) == (
+        "98765432100", "Maria", "m@x.com",
+    )
+    # Mesmo caminho do worker (app/worker.py): DPS montada a partir dos campos da emissao.
+    empresa_db = await db_session.get(Empresa, empresa.id)
+    dados = DadosEmissao(
+        tomador_cpf_cnpj=pedido.tomador_cpf_cnpj, tomador_nome=pedido.tomador_nome,
+        tomador_email=pedido.tomador_email, descricao=pedido.descricao, valor=pedido.valor,
+        competencia=pedido.competencia, dh_emi=pedido.dh_emi_original,
+    )
+    dps = montar_dps_data(empresa_db, "1", 1, dados)
+    assert dps.toma_cpf_cnpj == "98765432100"
+    assert dps.toma_nome == "Maria"
+
+
+@pytest.mark.asyncio
+async def test_patch_cliente_sem_documento_copia_nome_e_email_sem_erro(db_session):
+    empresa, titular = await criar_empresa_titular(db_session)
+    cliente = Cliente(empresa_id=empresa.id, nome="Sem Doc", email="s@x.com")
+    db_session.add(cliente)
+    await db_session.commit()
+    pedido = await _pedido(db_session, empresa)
+    async with _cliente_http(db_session) as client:
+        r = await client.patch(
+            f"/api/pedidos-servico/{pedido.id}", headers=_auth(titular, empresa),
+            json={"cliente_id": str(cliente.id)},
+        )
+    assert r.status_code == 200
+    await db_session.refresh(pedido)
+    assert (pedido.tomador_cpf_cnpj, pedido.tomador_nome, pedido.tomador_email) == (None, "Sem Doc", "s@x.com")
+
+
+@pytest.mark.asyncio
+async def test_patch_cliente_padrao_csv_nao_copia_tomador(db_session):
+    empresa, titular = await criar_empresa_titular(db_session)
+    padrao = Cliente(empresa_id=empresa.id, nome="Consumidor CSV", eh_padrao_csv=True)
+    db_session.add(padrao)
+    await db_session.commit()
+    pedido = await _pedido(db_session, empresa)
+    async with _cliente_http(db_session) as client:
+        r = await client.patch(
+            f"/api/pedidos-servico/{pedido.id}", headers=_auth(titular, empresa),
+            json={"cliente_id": str(padrao.id)},
+        )
+    assert r.status_code == 200
+    await db_session.refresh(pedido)
+    assert (pedido.tomador_cpf_cnpj, pedido.tomador_nome, pedido.tomador_email) == (None, None, None)
+
+
+@pytest.mark.asyncio
+async def test_patch_pedido_de_outra_empresa_404(db_session):
+    empresa, titular = await criar_empresa_titular(db_session)
+    outra, _ = await criar_empresa_titular(db_session, cnpj="22222222000192", email_titular="b-ped@teste.com")
+    alheio = await _pedido(db_session, outra)
+    async with _cliente_http(db_session) as client:
+        r = await client.patch(
+            f"/api/pedidos-servico/{alheio.id}", headers=_auth(titular, empresa),
+            json={"descricao": "x"},
+        )
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_aprovar_em_bloco_numera_na_ordem_da_venda(db_session):
+    empresa, titular = await criar_empresa_titular(db_session)
+    # Criados fora de ordem de data; ids (uuid) aleatorios nao podem ditar a numeracao.
+    datas = [date(2026, 8, d) for d in (9, 3, 7, 1, 5, 8, 2, 6)]
+    pedidos = [await _pedido(db_session, empresa, data_vencimento=d) for d in datas]
+    async with _cliente_http(db_session) as client:
+        r = await client.post(
+            "/api/pedidos-servico/aprovar", headers=_auth(titular, empresa),
+            json={"ids": [str(p.id) for p in pedidos]},
+        )
+    assert r.json() == {"processadas": 8, "puladas": 0}
+    for p in pedidos:
+        await db_session.refresh(p)
+    por_numero = sorted(pedidos, key=lambda p: p.numero)
+    assert [p.data_vencimento for p in por_numero] == sorted(datas)
