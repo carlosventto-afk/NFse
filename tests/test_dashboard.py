@@ -167,11 +167,13 @@ async def test_dashboard_e_resumo_ignoram_pedidos_recusados(db_session):
             empresa_id=empresa.id, origem=OrigemEmissao.csv, status=StatusEmissao.autorizada,
             serie="1", numero=1, descricao="Lavagem", valor=Decimal("10.00"),
             competencia=date(2026, 8, 1), criada_em=agosto_meio,
+            tipo_produto="CREDITO", bandeira="VISA", data_vencimento=date(2026, 8, 10),
         ),
         Emissao(
             empresa_id=empresa.id, origem=OrigemEmissao.csv, status=StatusEmissao.recusado,
             descricao="Lavagem", valor=Decimal("77.00"),
             competencia=date(2026, 8, 1), criada_em=agosto_meio,
+            tipo_produto="DEBITO", bandeira="MASTER", data_vencimento=date(2026, 8, 11),
         ),
     ])
     await db_session.commit()
@@ -189,6 +191,12 @@ async def test_dashboard_e_resumo_ignoram_pedidos_recusados(db_session):
                 headers={"Authorization": f"Bearer {token}"},
             )
         assert "recusado" not in geral.json()["totais_por_status"]
-        assert "recusado" not in {l["chave"] for l in resumo.json()["por_status"]}
+        corpo = resumo.json()
+        assert "recusado" not in {l["chave"] for l in corpo["por_status"]}
+        assert corpo["total_notas"] == 1
+        assert corpo["valor_total"] == "10.00"
+        assert [l["chave"] for l in corpo["por_tipo_produto"]] == ["CREDITO"]
+        assert [l["chave"] for l in corpo["por_bandeira"]] == ["VISA"]
+        assert [d["data"] for d in corpo["serie_diaria"]] == ["2026-08-10"]
     finally:
         app.dependency_overrides.clear()

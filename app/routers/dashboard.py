@@ -39,6 +39,8 @@ async def resumo(
         Emissao.empresa_id == contexto.empresa_id,
         Emissao.competencia >= inicio_mes,
         Emissao.competencia <= fim_mes,
+        # Pedidos recusados nao sao notas: ficam fora de todos os agregados.
+        Emissao.status != StatusEmissao.recusado,
     )
 
     total_notas, valor_total = (
@@ -50,7 +52,7 @@ async def resumo(
     por_status = (
         await session.execute(
             select(Emissao.status, func.count(), func.coalesce(func.sum(Emissao.valor), 0))
-            .where(*filtro_competencia, Emissao.status != StatusEmissao.recusado)
+            .where(*filtro_competencia)
             .group_by(Emissao.status)
         )
     ).all()
