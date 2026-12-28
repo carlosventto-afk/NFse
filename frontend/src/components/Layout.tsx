@@ -22,6 +22,8 @@ interface ItemNav {
   termos?: string;
   // outras telas que pertencem a este item (ficam marcadas nele no menu)
   inclui?: string[];
+  // so o admin da empresa usa a tela (a API recusa os demais)
+  soAdmin?: boolean;
 }
 
 // Grupos separados por filete, sem rotulo: Painel; notas; cadastros;
@@ -52,7 +54,7 @@ const GRUPOS_NAV: ItemNav[][] = [
     { to: "/formas-pagamento", label: "Formas de pagamento", icone: CreditCard, termos: "cartao pix dinheiro credito debito bandeira tpag" },
   ],
   [
-    { to: "/nfstock", label: "NFstock", icone: PackageCheck, termos: "alterdata integracao envio token xml contador" },
+    { to: "/nfstock", label: "NFstock", icone: PackageCheck, termos: "alterdata integracao envio token xml contador", soAdmin: true },
     { to: "/editar-empresa", label: "Configurações", icone: Settings, termos: "empresa certificado numeracao serie" },
     { to: "/cadastro-empresa", label: "Cadastrar empresa", icone: Building2, termos: "nova empresa cnpj" },
   ],
@@ -68,7 +70,7 @@ const SO_NA_BUSCA: ItemNav[] = [
 const TODOS_ITENS = [...GRUPOS_NAV.flat(), ...SO_NA_BUSCA];
 const CHAVE_RECOLHIDA = "nfse.menuRecolhido";
 
-function BuscaTelas() {
+function BuscaTelas({ ehAdmin }: { ehAdmin: boolean }) {
   const navegar = useNavigate();
   const campo = useRef<HTMLInputElement>(null);
   const [termo, setTermo] = useState("");
@@ -77,9 +79,10 @@ function BuscaTelas() {
 
   const resultados = useMemo(() => {
     const busca = normalizar(termo.trim());
-    if (!busca) return TODOS_ITENS;
-    return TODOS_ITENS.filter((item) => normalizar(`${item.label} ${item.termos ?? ""}`).includes(busca));
-  }, [termo]);
+    const permitidos = TODOS_ITENS.filter((item) => ehAdmin || !item.soAdmin);
+    if (!busca) return permitidos;
+    return permitidos.filter((item) => normalizar(`${item.label} ${item.termos ?? ""}`).includes(busca));
+  }, [termo, ehAdmin]);
 
   // "/" leva o foco pra busca, como nos ERPs de mercado -- menos quando a
   // pessoa ja esta digitando em algum campo.
@@ -165,6 +168,7 @@ export default function Layout() {
   const { payload, empresas, logout } = useAuth();
   const navegar = useNavigate();
   const local = useLocation();
+  const ehAdmin = empresas.find((e) => e.empresa_id === payload?.empresa_id)?.papel === "admin";
   const [menuAberto, setMenuAberto] = useState(false);
   const [menuUsuario, setMenuUsuario] = useState(false);
   const [empresa, setEmpresa] = useState<EmpresaAtiva | null>(null);
@@ -264,7 +268,7 @@ export default function Layout() {
           <span className="marca-nome"><span className="wordmark">VTR</span> NFS-e</span>
         </Link>
 
-        <BuscaTelas />
+        <BuscaTelas ehAdmin={ehAdmin} />
 
         <div className="barra-direita">
           <SeletorEmpresa nome={empresa?.razao_social ?? empresaAtiva?.razao_social} cnpj={cnpj} />
@@ -306,7 +310,7 @@ export default function Layout() {
       <nav className="menu" aria-label="Menu principal">
         {GRUPOS_NAV.map((grupo, i) => (
           <div className="menu-grupo" key={i}>
-            {grupo.map((item) => {
+            {grupo.filter((item) => ehAdmin || !item.soAdmin).map((item) => {
               const Icone = item.icone;
               return (
                 <NavLink
