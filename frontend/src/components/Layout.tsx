@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  Building2, ChevronDown, ChevronsLeft, ChevronsRight, CreditCard, FilePlus2, FileText, LayoutDashboard,
+  Building2, ChevronDown, ClipboardList, ChevronsLeft, ChevronsRight, CreditCard, FilePlus2, FileText, LayoutDashboard,
   Menu, PackagePlus, Radar, Receipt, Search, Settings, Tag, Upload, Users, type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { obterEmpresaAtiva } from "../api/empresas";
 import { obterUsuarioLogado } from "../api/auth";
+import { listarPedidos } from "../api/pedidosServico";
 import { ambientesPorDocumento, nomeAmbiente } from "../lib/ambiente";
 import type { EmpresaAtiva } from "../api/types";
 import { normalizar } from "../lib/texto";
@@ -38,6 +39,10 @@ const GRUPOS_NAV: ItemNav[][] = [
     {
       to: "/monitor-nfse", label: "Monitor de NFS-e", icone: Radar,
       termos: "tomadas recebidas emitidas governo nacional adn conferencia",
+    },
+    {
+      to: "/pedidos-servico", label: "Pedidos de Serviço", icone: ClipboardList,
+      termos: "stone vendas aprovar pedido fila",
     },
     { to: "/importar-csv", label: "Importar vendas", icone: Upload, termos: "stone planilha csv xlsx relatorio" },
   ],
@@ -170,6 +175,22 @@ export default function Layout() {
     }
   });
 
+  // Contador de pedidos aguardando aprovação no item do menu; a tela de pedidos
+  // avisa por evento quando a fila muda.
+  const [pedidosAguardando, setPedidosAguardando] = useState(0);
+  useEffect(() => {
+    if (!payload?.empresa_id) return;
+    let cancelado = false;
+    const atualizar = () => {
+      listarPedidos("aguardando")
+        .then((l) => { if (!cancelado) setPedidosAguardando(l.length); })
+        .catch(() => {});
+    };
+    atualizar();
+    window.addEventListener("pedidos-servico:alterado", atualizar);
+    return () => { cancelado = true; window.removeEventListener("pedidos-servico:alterado", atualizar); };
+  }, [payload?.empresa_id]);
+
   const empresaAtiva = empresas.find((e) => e.empresa_id === payload?.empresa_id);
 
   // Razao social e ambiente vem de /empresas/ativa (aberto a operador) -- o
@@ -298,6 +319,9 @@ export default function Layout() {
                 >
                   <Icone size={18} strokeWidth={1.75} aria-hidden="true" />
                   <span className="nav-texto">{item.label}</span>
+                  {item.to === "/pedidos-servico" && pedidosAguardando > 0 && (
+                    <span className="aba-contagem alerta" aria-label={`${pedidosAguardando} aguardando`}>{pedidosAguardando}</span>
+                  )}
                 </NavLink>
               );
             })}
