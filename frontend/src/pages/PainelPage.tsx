@@ -167,7 +167,7 @@ export default function PainelPage() {
             <Tile valor={formatarMoeda(resumo.valor_total)} rotulo="Valor total" compacto />
             <Tile
               valor={formatarInteiro(aguardando)} rotulo="Aguardando emissão"
-              tom="tom-acao" ativo={aguardando > 0} para="/notas?documento=nfse&status=aguardando_emissao"
+              tom="tom-acao" ativo={aguardando > 0} para="/pedidos-servico"
             />
             <Tile
               valor={formatarInteiro(processando)} rotulo="Em processamento"

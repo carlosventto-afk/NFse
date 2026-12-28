@@ -156,3 +156,47 @@ async def test_resumo_agrupa_por_status_produto_bandeira_e_serie_diaria(db_sessi
         ]
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_dashboard_e_resumo_ignoram_pedidos_recusados(db_session):
+    empresa, token = await criar_empresa_e_token(db_session, email="op3@teste.com")
+    agosto_meio = datetime(2026, 8, 15, 12, 0, tzinfo=timezone.utc)
+    db_session.add_all([
+        Emissao(
+            empresa_id=empresa.id, origem=OrigemEmissao.csv, status=StatusEmissao.autorizada,
+            serie="1", numero=1, descricao="Lavagem", valor=Decimal("10.00"),
+            competencia=date(2026, 8, 1), criada_em=agosto_meio,
+            tipo_produto="CREDITO", bandeira="VISA", data_vencimento=date(2026, 8, 10),
+        ),
+        Emissao(
+            empresa_id=empresa.id, origem=OrigemEmissao.csv, status=StatusEmissao.recusado,
+            descricao="Lavagem", valor=Decimal("77.00"),
+            competencia=date(2026, 8, 1), criada_em=agosto_meio,
+            tipo_produto="DEBITO", bandeira="MASTER", data_vencimento=date(2026, 8, 11),
+        ),
+    ])
+    await db_session.commit()
+
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            geral = await client.get(
+                "/api/dashboard", params={"inicio": "2026-08-01", "fim": "2026-08-31"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            resumo = await client.get(
+                "/api/dashboard/resumo", params={"competencia": "2026-08-15"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert "recusado" not in geral.json()["totais_por_status"]
+        corpo = resumo.json()
+        assert "recusado" not in {l["chave"] for l in corpo["por_status"]}
+        assert corpo["total_notas"] == 1
+        assert corpo["valor_total"] == "10.00"
+        assert [l["chave"] for l in corpo["por_tipo_produto"]] == ["CREDITO"]
+        assert [l["chave"] for l in corpo["por_bandeira"]] == ["VISA"]
+        assert [d["data"] for d in corpo["serie_diaria"]] == ["2026-08-10"]
+    finally:
+        app.dependency_overrides.clear()

@@ -36,3 +36,21 @@ Fluxo em etapas:
 ### 3. (Próximo passo) Emissão via WhatsApp
 - Reaproveitar o mesmo fluxo da nota simplificada (serviço → valor → cliente → validação → confirmação) em conversa no WhatsApp.
 - Depende de 1 e 2.
+
+## Pedidos de Serviço (Stone)
+
+Registrado em 2026-12-28.
+
+### Entrega 1 de 3 — concluída
+- Tela `/pedidos-servico` com aprovação/recusa em bloco, modo de emissão (`modo_emissao_stone`) e API `/api/pedidos-servico`.
+- Deploy é manual no Easypanel (sem cache) e há migração nova (`modo_emissao_stone`).
+
+### Entrega 2 — pendente
+- Sincronização diária da API de Conciliação Stone.
+- Precedida de um spike com chave real para validar o contrato da API.
+
+### Entrega 3 — pendente
+- Envio de XML + PDF por e-mail, com campo de e-mail do contador no cadastro.
+
+### Melhorias menores adiadas
+- `PedidoServicoOut.cliente_padrao: bool` calculado no backend, em vez de o frontend identificar o cliente padrão por regex no nome.

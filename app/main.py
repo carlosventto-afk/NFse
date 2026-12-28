@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.routers import (
     auth, clientes, convites, dashboard, emissoes, emissoes_nfe, empresas, formas_pagamento, modelos_descricao, monitor_nfse, municipios,
+    pedidos_servico,
     planos, produtos, rascunhos_nfe, usuarios, webhook_stone,
 )
 
@@ -17,6 +18,7 @@ app.include_router(produtos.router, prefix="/api")
 app.include_router(formas_pagamento.router, prefix="/api")
 app.include_router(empresas.router, prefix="/api")
 app.include_router(emissoes.router, prefix="/api")
+app.include_router(pedidos_servico.router, prefix="/api")
 app.include_router(modelos_descricao.router, prefix="/api")
 app.include_router(emissoes_nfe.router, prefix="/api")
 app.include_router(rascunhos_nfe.router, prefix="/api")

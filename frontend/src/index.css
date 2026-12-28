@@ -1197,3 +1197,6 @@ a.botao-secundario {
   white-space: nowrap;
 }
 a.botao-secundario:hover { background: var(--papel-alt); border-color: var(--ardosia); }
+
+.nav-item .aba-contagem { margin-left: auto; }
+.shell.menu-recolhido .nav-item .aba-contagem { display: none; }

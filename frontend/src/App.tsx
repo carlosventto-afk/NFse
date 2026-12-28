@@ -17,6 +17,7 @@ import EmissaoAvulsaPage from "./pages/EmissaoAvulsaPage";
 import PainelPage from "./pages/PainelPage";
 import MonitorNfsePage from "./pages/MonitorNfsePage";
 import FormasPagamentoPage from "./pages/FormasPagamentoPage";
+import PedidosServicoPage from "./pages/PedidosServicoPage";
 import ProdutosPage from "./pages/ProdutosPage";
 import EmissaoNfePage from "./pages/EmissaoNfePage";
 
@@ -44,6 +45,7 @@ export default function App() {
               <Route path="/numeracao" element={<Navigate to="/editar-empresa" replace />} />
               <Route path="/clientes" element={<ClientesPage />} />
               <Route path="/importar-csv" element={<ImportarCsvPage />} />
+              <Route path="/pedidos-servico" element={<PedidosServicoPage />} />
               <Route path="/produtos" element={<ProdutosPage />} />
               <Route path="/formas-pagamento" element={<FormasPagamentoPage />} />
               <Route path="/emitir-nfe" element={<RotaEmissaoNfe modelo={55} />} />

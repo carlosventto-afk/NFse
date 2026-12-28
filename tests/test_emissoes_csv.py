@@ -123,7 +123,8 @@ async def test_confirmar_xlsx_cria_emissoes_com_todos_os_campos_da_stone(db_sess
         )
     ).scalars().all()
     assert len(emissoes) == 2
-    assert [e.numero for e in emissoes] == [1, 2]
+    # numero so e reservado na aprovacao do pedido, nao na importacao
+    assert [e.numero for e in emissoes] == [None, None]
     assert {e.origem for e in emissoes} == {OrigemEmissao.csv}
     assert {e.status for e in emissoes} == {StatusEmissao.aguardando_emissao}
     assert {e.stone_charge_id for e in emissoes} == {"31163337249888", "E20855875202608010010JR"}

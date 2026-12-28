@@ -1,8 +1,9 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, XCircle } from "lucide-react";
 import { confirmarCsv, previewCsv } from "../api/emissoes";
-import type { ResultadoImportacaoCsv } from "../api/types";
+import { obterConfiguracao } from "../api/pedidosServico";
+import type { ModoEmissao, ResultadoImportacaoCsv } from "../api/types";
 import CabecalhoPagina from "../components/CabecalhoPagina";
 import { formatarInteiro, formatarMoeda, plural } from "../lib/formato";
 
@@ -43,6 +44,13 @@ export default function ImportarCsvPage() {
   const [criadas, setCriadas] = useState<ResultadoImportacaoCsv | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [processando, setProcessando] = useState(false);
+  // null = ainda carregando ou indisponivel: nesse caso nao prometemos "nada vai para a prefeitura".
+  const [modo, setModo] = useState<ModoEmissao | null>(null);
+
+  useEffect(() => {
+    obterConfiguracao().then((c) => setModo(c.modo_emissao)).catch(() => setModo(null));
+  }, []);
+  const automatico = modo === "automatico";
 
   function escolher(novo: File | null) {
     setArquivo(novo);
@@ -103,10 +111,19 @@ export default function ImportarCsvPage() {
           <CheckCircle2 size={20} aria-hidden="true" />
           <div>
             <strong>{plural(criadas.total_notas, "nota criada", "notas criadas")}, total {formatarMoeda(criadas.valor_total)}</strong>
-            <p>Elas estão aguardando emissão. Nada foi enviado à prefeitura ainda.</p>
+            <p>
+              {automatico
+                ? "Elas já estão na fila e estão sendo enviadas à prefeitura."
+                : modo === "manual"
+                  ? "Elas estão aguardando emissão. Nada foi enviado à prefeitura ainda."
+                  : "Veja a situação de cada uma em Pedidos de Serviço."}
+            </p>
           </div>
-          <Link to="/notas?documento=nfse&status=aguardando_emissao" className="acao-texto botao-link faixa-acao">
-            Ver e emitir
+          <Link
+            to={automatico ? "/notas?documento=nfse&status=pendente" : "/pedidos-servico"}
+            className="acao-texto botao-link faixa-acao"
+          >
+            {automatico ? "Acompanhar emissão" : modo === "manual" ? "Ver e emitir" : "Ver pedidos"}
           </Link>
         </div>
       )}
@@ -217,10 +234,16 @@ export default function ImportarCsvPage() {
 
           <div className="barra-confirmar">
             <button onClick={criarNotas} disabled={processando || conferencia.total_notas === 0}>
-              {processando ? "Criando…" : `Criar ${plural(conferencia.total_notas, "nota", "notas")}`}
+              {processando ? "Criando…" : `${automatico ? "Criar e emitir" : "Criar"} ${plural(conferencia.total_notas, "nota", "notas")}`}
             </button>
             <button className="secundario" onClick={() => escolher(null)} disabled={processando}>Cancelar</button>
-            <span className="ajuda">As notas entram aguardando emissão; nada vai para a prefeitura até você emitir.</span>
+            <span className="ajuda">
+              {automatico
+                ? "Modo automático: as notas são enviadas à prefeitura assim que forem criadas."
+                : modo === "manual"
+                  ? "As notas entram aguardando emissão; nada vai para a prefeitura até você emitir."
+                  : "Se o modo de emissão for automático, as notas são enviadas assim que forem criadas."}
+            </span>
           </div>
         </section>
       )}

@@ -39,6 +39,8 @@ async def resumo(
         Emissao.empresa_id == contexto.empresa_id,
         Emissao.competencia >= inicio_mes,
         Emissao.competencia <= fim_mes,
+        # Pedidos recusados nao sao notas: ficam fora de todos os agregados.
+        Emissao.status != StatusEmissao.recusado,
     )
 
     total_notas, valor_total = (
@@ -112,6 +114,8 @@ async def dashboard(
         select(Emissao.status, func.coalesce(func.sum(Emissao.valor), 0))
         .where(
             Emissao.empresa_id == contexto.empresa_id,
+            # Pedido recusado nao e nota: fica fora dos totais.
+            Emissao.status != StatusEmissao.recusado,
             # Limites em BRT, nao no TimeZone da sessao do Postgres (UTC):
             # sem isso, a nota das 21:30 BRT do dia 31 cai no mes seguinte.
             # Ver app/periodo.py.
@@ -122,7 +126,7 @@ async def dashboard(
     )
     linhas = (await session.execute(stmt)).all()
 
-    totais: dict[str, Decimal] = {status.value: Decimal("0.00") for status in StatusEmissao}
+    totais: dict[str, Decimal] = {status.value: Decimal("0.00") for status in StatusEmissao if status != StatusEmissao.recusado}
     for status, soma in linhas:
         totais[status if isinstance(status, str) else status.value] = Decimal(soma).quantize(Decimal("0.01"))
 
