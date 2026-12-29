@@ -8,6 +8,7 @@ processamento do NFstock (XML recusado) nao repete -- reenviar o mesmo XML
 daria o mesmo resultado, entao fica "erro" ate alguem pedir o reenvio."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 MAX_TENTATIVAS = 6
 _BACKOFF = [timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=2), timedelta(hours=6)]
 _INTERVALO_CONSULTA = timedelta(seconds=30)
+PAUSA_ENTRE_ENVIOS = 0.5  # segundos
 
 _CRIACAO = {Emissao: "criada_em", EmissaoNfe: "criado_em"}
 
@@ -73,10 +75,20 @@ def _token(empresa: Empresa, settings: Settings) -> str | None:
 
 async def _proxima(session: AsyncSession, alvo: Alvo, *, enviar: bool):
     modelo, p = alvo.modelo, alvo.prefixo
+    cancelado = modelo.status == StatusEmissao.cancelada
+    if p == "nfstock":
+        # A nota original tambem vai quando ja foi cancelada (historico), desde que o
+        # evento esteja guardado: o NFstock recebe a nota e depois o cancelamento.
+        status_ok = or_(
+            modelo.status == StatusEmissao.autorizada,
+            and_(cancelado, modelo.xml_cancelamento.is_not(None)),
+        )
+    else:
+        status_ok = modelo.status == alvo.status_nota
     status = getattr(modelo, f"{p}_status")
     proxima = getattr(modelo, f"{p}_proxima_tentativa_em")
     condicoes = [
-        modelo.status == alvo.status_nota,
+        status_ok,
         Empresa.nfstock_token_cifrado.is_not(None),
         or_(proxima.is_(None), proxima <= _agora()),
     ]
@@ -182,4 +194,7 @@ async def processar_envio_e_confirmacao_nfstock(session: AsyncSession) -> bool:
     for alvo in ALVOS:
         mexeu |= await processar_um_envio_nfstock(session, alvo)
         mexeu |= await processar_uma_confirmacao_nfstock(session, alvo)
+    if mexeu:
+        # Backlog grande (historico): nao martela o NFstock, que nao documenta limite de taxa.
+        await asyncio.sleep(PAUSA_ENTRE_ENVIOS)
     return mexeu

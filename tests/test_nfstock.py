@@ -202,6 +202,55 @@ async def test_cancelamento_da_nfse_envia_o_xml_do_evento(db_session):
     assert nota.nfstock_cancel_status == "enviado"
 
 
+@pytest.mark.asyncio
+async def test_historico_cancelada_vai_a_nota_e_depois_o_cancelamento(db_session):
+    empresa = await _empresa_ligada(db_session)
+    antiga = _nfe(
+        empresa, status=StatusEmissao.cancelada, xml_cancelamento=b"<ev/>",
+        criado_em=empresa.nfstock_ativo_desde - timedelta(days=30),
+    )
+    sem_evento = _nfe(
+        empresa, numero=2, status=StatusEmissao.cancelada, criado_em=empresa.nfstock_ativo_desde - timedelta(days=30),
+    )
+    db_session.add_all([antiga, sem_evento])
+    await db_session.commit()
+    estado = {}
+    assert not await processar_um_envio_nfstock(db_session, NOTA_NFE, transport=_transporte(estado))  # antes do inicio
+
+    empresa.nfstock_ativo_desde = empresa.nfstock_ativo_desde - timedelta(days=60)
+    await db_session.commit()
+    assert await processar_um_envio_nfstock(db_session, NOTA_NFE, transport=_transporte(estado))
+    await db_session.refresh(antiga)
+    assert antiga.nfstock_status == "enviado"
+    await db_session.refresh(sem_evento)
+    assert sem_evento.nfstock_status is None  # cancelada sem o XML do evento: nao ha o que mandar
+
+
+@pytest.mark.asyncio
+async def test_endpoint_historico_recua_a_data_de_inicio(db_session):
+    empresa, titular = await criar_empresa_titular(db_session)
+    token = criar_token(titular, empresa_id=empresa.id, papel=PapelUsuario.admin)
+    cab = {"Authorization": f"Bearer {token}"}
+    app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            r = await c.post("/api/empresas/nfstock/historico", json={}, headers=cab)
+            assert r.status_code == 422  # sem token ainda
+            await c.put("/api/empresas/nfstock", json={"token": "token-longo-123"}, headers=cab)
+            db_session.add(_nfe(empresa, criado_em=datetime(2026, 3, 10, tzinfo=timezone.utc)))
+            await db_session.commit()
+            r = await c.post("/api/empresas/nfstock/historico", json={"desde": "2026-01-01"}, headers=cab)
+            assert r.status_code == 200
+            assert r.json()["ativo_desde"].startswith("2026-01-01") and r.json()["pendentes"] == 1
+            # Data posterior nao avanca o inicio.
+            r = await c.post("/api/empresas/nfstock/historico", json={"desde": "2026-06-01"}, headers=cab)
+            assert r.json()["ativo_desde"].startswith("2026-01-01")
+            r = await c.post("/api/empresas/nfstock/historico", json={}, headers=cab)
+            assert r.json()["ativo_desde"].startswith("2000-01-01")
+    finally:
+        app.dependency_overrides.clear()
+
+
 async def _yield_session(session):
     yield session
 

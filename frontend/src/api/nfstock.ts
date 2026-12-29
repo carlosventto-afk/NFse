@@ -19,3 +19,6 @@ export const desligarNfstock = () =>
 
 export const reenviarNfstockComErro = () =>
   apiFetch<SituacaoNfstock>("/api/empresas/nfstock/reenviar", { method: "POST" });
+
+export const enviarHistoricoNfstock = (desde: string | null) =>
+  apiFetchJson<SituacaoNfstock>("/api/empresas/nfstock/historico", "POST", { desde });

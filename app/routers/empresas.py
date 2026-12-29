@@ -2,7 +2,7 @@ import base64
 import logging
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -18,7 +18,7 @@ from app.db import get_db
 from app.models import AmbienteEnum, Emissao, EmissaoNfe, Empresa, PapelUsuario, Usuario, UsuarioEmpresa
 from app.municipios import municipio
 from app.schemas import (
-    EmpresaAtivaOut, EmpresaDetalheOut, EmpresaResumoOut, NfstockIn, NfstockOut, NumeracaoIn, NumeracaoNfeIn, NumeracaoNfeOut, NumeracaoOut,
+    EmpresaAtivaOut, EmpresaDetalheOut, EmpresaResumoOut, NfstockHistoricoIn, NfstockIn, NfstockOut, NumeracaoIn, NumeracaoNfeIn, NumeracaoNfeOut, NumeracaoOut,
     VincularUsuarioIn, normalizar_cep,
 )
 from app.security import (
@@ -697,3 +697,21 @@ async def reenviar_nfstock_com_erro(
         )
     await session.commit()
     return await _situacao_nfstock(session, await session.get(Empresa, contexto.empresa_id))
+
+
+@router.post("/nfstock/historico", response_model=NfstockOut)
+async def enviar_historico_nfstock(
+    dados: NfstockHistoricoIn,
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa),
+    session: AsyncSession = Depends(get_db),
+) -> NfstockOut:
+    """Coloca na fila as notas ja emitidas (a partir de `desde`, ou todas). Recua a
+    data de inicio da integracao; as notas entram na mesma fila do envio normal."""
+    empresa = await session.get(Empresa, contexto.empresa_id)
+    if not empresa.nfstock_token_cifrado:
+        raise HTTPException(status_code=422, detail="Ligue a integracao com o token antes de enviar o historico")
+    desde = datetime.combine(dados.desde or datetime(2000, 1, 1).date(), time.min, tzinfo=timezone.utc)
+    if desde < empresa.nfstock_ativo_desde:
+        empresa.nfstock_ativo_desde = desde
+        await session.commit()
+    return await _situacao_nfstock(session, empresa)

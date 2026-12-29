@@ -869,3 +869,9 @@ class ConfiguracaoPedidosIn(BaseModel):
 
 class ConfiguracaoPedidosOut(BaseModel):
     modo_emissao: Literal["manual", "automatico"]
+
+
+class NfstockHistoricoIn(BaseModel):
+    """Sem `desde`, envia todas as notas ja emitidas pela empresa."""
+
+    desde: date | None = None
