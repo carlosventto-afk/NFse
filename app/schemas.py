@@ -875,3 +875,17 @@ class NfstockHistoricoIn(BaseModel):
     """Sem `desde`, envia todas as notas ja emitidas pela empresa."""
 
     desde: date | None = None
+
+
+class DestinatarioEntradaIn(BaseModel):
+    email: EmailStr = Field(max_length=254)
+
+
+class DestinatarioEntradaOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    confirmado: bool
+
+
+class ConfirmarDestinatarioIn(BaseModel):
+    token: str = Field(min_length=1, max_length=64)

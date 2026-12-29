@@ -46,3 +46,39 @@ async def enviar_redefinicao_senha(destinatario: str, link: str) -> None:
         password=settings.smtp_password,
         use_tls=True,
     )
+
+
+async def enviar_confirmacao_destinatario(destinatario: str, link: str) -> None:
+    settings = get_settings()
+    mensagem = EmailMessage()
+    mensagem["From"] = settings.smtp_user
+    mensagem["To"] = destinatario
+    mensagem["Subject"] = "Confirme o recebimento dos XMLs - NFS-e Automatizada"
+    mensagem.set_content(
+        "Este e-mail foi indicado para receber e GUARDAR os XMLs de notas fiscais de entrada "
+        "(NF-e e CT-e) de uma empresa. O sistema guarda os arquivos so por um tempo e depois os apaga: "
+        "quem recebe por e-mail e responsavel por manter a guarda legal.\n\n"
+        f"Para confirmar que voce recebe e guarda esses arquivos, clique:\n{link}\n\n"
+        "Se voce nao reconhece este pedido, ignore este e-mail: sem a confirmacao nada sera enviado."
+    )
+    await aiosmtplib.send(
+        mensagem, hostname=settings.smtp_host, port=settings.smtp_port,
+        username=settings.smtp_user, password=settings.smtp_password, use_tls=True,
+    )
+
+
+async def enviar_zip_entrada(
+    destinatarios: list[str], assunto: str, corpo: str, nome_zip: str, conteudo_zip: bytes,
+) -> None:
+    """Uma unica mensagem com todos os destinatarios; levanta a excecao do aiosmtplib em falha."""
+    settings = get_settings()
+    mensagem = EmailMessage()
+    mensagem["From"] = settings.smtp_user
+    mensagem["To"] = ", ".join(destinatarios)
+    mensagem["Subject"] = assunto
+    mensagem.set_content(corpo)
+    mensagem.add_attachment(conteudo_zip, maintype="application", subtype="zip", filename=nome_zip)
+    await aiosmtplib.send(
+        mensagem, hostname=settings.smtp_host, port=settings.smtp_port,
+        username=settings.smtp_user, password=settings.smtp_password, use_tls=True,
+    )
