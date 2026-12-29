@@ -65,12 +65,21 @@ Página nova para o admin da empresa, ao lado do NFstock no menu: configuração
 
 ### Chamadas a decidir antes de construir já assumidas pelo desenho (minhas)
 
-- Prazos contados em dias corridos a partir de `recebido_em`; alterar X ou Y vale para o que ainda não foi enviado/excluído (a data é calculada na hora da fila, não gravada).
+- Prazos contados em dias corridos a partir de `recebido_em`. Alterar X vale para o que ainda não foi enviado (calculado na hora da fila). O prazo de exclusão (`excluir_em`) é **gravado no momento do envio** com o Y vigente; alterar Y depois só vale para envios futuros, e nunca apaga em massa o que já foi enviado.
 - Y igual a zero apaga o XML logo após o envio.
 - Excluir apaga só o XML; a linha de histórico fica.
 - Sem nenhum destinatário válido, o envio e a exclusão ficam parados e a tela avisa.
 - Falha de envio repete com intervalo crescente; passar de algumas tentativas deixa o documento em erro visível, ainda sem excluir.
 - "Entregue" aqui significa "aceito pelo servidor SMTP". Não há leitura de devolução (bounce).
+
+## Chamadas da revisão (minhas, para o usuário conferir)
+
+- **Padrões e limites:** X e Y são obrigatórios, inteiros de 0 a 365; ao ativar a empresa vêm preenchidos com X = 30 e Y = 30 e o usuário pode alterar. Ativar exige ao menos um e-mail válido.
+- **Resumo que nunca vira completo:** a Ciência é reenviada uma vez por dia por até 7 dias; depois disso o documento fica "sem XML completo" com alerta na tela. Nunca é enviado nem excluído por e-mail, porque não há XML a apagar.
+- **NF-e e CT-e saem juntos** na primeira versão; a Distribuição DF-e é nacional, então não depende da UF da empresa (a UF entra só como parâmetro da consulta).
+- **Segurança da Ciência:** só dispara para empresas em que o admin ativou o recurso; o primeiro teste deve ser em uma empresa de teste.
+- **Armazenamento:** XML em coluna binária no Postgres, como `NotaNacional.xml` já faz hoje; o volume é limitado pelo prazo X+Y.
+- **Filiais:** cada empresa do sistema tem o CNPJ completo e a regra "mesmo CNPJ" do Monitor vale; certificado de outra raiz aparece como erro na tela.
 
 ## Deixado ao construtor
 
