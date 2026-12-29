@@ -1,6 +1,6 @@
 # NF-e e CT-e de entrada: coleta, guarda por prazo, envio por e-mail e exclusão
 
-Data: 2026-12-29. Estado: aguardando aprovação.
+Data: 2026-12-29. Estado: aprovado em conversa nas decisões de escopo; aguardando aprovação do documento.
 
 ## Intenção e por quê
 
@@ -71,6 +71,14 @@ Página nova para o admin da empresa, ao lado do NFstock no menu: configuração
 - Sem nenhum destinatário válido, o envio e a exclusão ficam parados e a tela avisa.
 - Falha de envio repete com intervalo crescente; passar de algumas tentativas deixa o documento em erro visível, ainda sem excluir.
 - "Entregue" aqui significa "aceito pelo servidor SMTP". Não há leitura de devolução (bounce).
+
+### Proteções contra e-mail que não chega (decisão do usuário)
+
+O usuário aceitou o risco de "aceito pelo SMTP" como prova de envio, **sem confirmação manual antes de apagar**, com estas proteções:
+
+- O prazo Y é o colchão: o XML só é apagado Y dias depois do envio (padrão 30). A tela avisa que Y = 0 apaga logo após o envio e não deixa margem.
+- Ao cadastrar um destinatário, o sistema envia um e-mail de teste com um link de confirmação. Destinatário não confirmado não conta como válido: sem ao menos um confirmado, o envio e a exclusão ficam parados.
+- Botão de reenvio manual, na tela, para qualquer documento ainda não excluído.
 
 ## Chamadas da revisão (minhas, para o usuário conferir)
 
