@@ -31,3 +31,13 @@ async def test_confirmacao_leva_o_link(monkeypatch):
     monkeypatch.setattr(modulo_email.aiosmtplib, "send", falso)
     await modulo_email.enviar_confirmacao_destinatario("a@x.com", "https://app/confirmar-destinatario?token=abc")
     assert "https://app/confirmar-destinatario?token=abc" in enviados[0].get_content()
+
+
+async def test_recusa_parcial_de_destinatario_levanta(monkeypatch):
+    async def falso(mensagem, **kwargs):
+        return {"b@y.com": (550, "recusado")}, "250 ok"
+
+    monkeypatch.setattr(modulo_email.aiosmtplib, "send", falso)
+    import pytest
+    with pytest.raises(RuntimeError, match="b@y.com"):
+        await modulo_email.enviar_zip_entrada(["a@x.com", "b@y.com"], "s", "c", "z.zip", b"x")

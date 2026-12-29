@@ -78,7 +78,12 @@ async def enviar_zip_entrada(
     mensagem["Subject"] = assunto
     mensagem.set_content(corpo)
     mensagem.add_attachment(conteudo_zip, maintype="application", subtype="zip", filename=nome_zip)
-    await aiosmtplib.send(
+    resultado = await aiosmtplib.send(
         mensagem, hostname=settings.smtp_host, port=settings.smtp_port,
         username=settings.smtp_user, password=settings.smtp_password, use_tls=True,
     )
+    # Recusa de apenas alguns destinatarios nao levanta no aiosmtplib: vem no retorno. Tratar
+    # como falha evita marcar como enviado o que um dos guardioes nao recebeu.
+    recusados = resultado[0] if resultado else {}
+    if recusados:
+        raise RuntimeError(f"destinatário(s) recusado(s) pelo servidor de e-mail: {', '.join(recusados)}")
