@@ -13,6 +13,7 @@ próprios exports a este mesmo `__init__.py`.
     signer.py assina o infNFe (reaproveita nfse_core.signer.sign_root_element)
 """
 
+from nfe_core.ciencia import RespostaCiencia, build_evento_ciencia_xml, registrar_ciencia
 from nfe_core.client import (
     AmbienteEnum, RespostaAutorizacao, RespostaConsulta, RespostaEvento, RespostaStatus, SefazClient,
     SefazTransporteError, montar_proc,
@@ -26,6 +27,7 @@ from nfe_core.nfe import NFE_NS, NfeData, NfeItemData, build_nfe_xml, chave_de_a
 from nfe_core.signer import CertificateError, sign_nfe
 
 __all__ = [
+    "RespostaCiencia", "build_evento_ciencia_xml", "registrar_ciencia",
     "DistribuicaoClient", "DocumentoDistribuido", "RespostaDistribuicao",
     # montagem
     "NfeData", "NfeItemData", "build_nfe_xml", "chave_de_acesso", "NFE_NS",

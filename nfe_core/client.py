@@ -209,9 +209,10 @@ class SefazClient:
 
     async def _chamar(
         self, uf: str, ambiente: AmbienteEnum, servico: str, corpo: bytes, modelo: int = 55,
+        url: str | None = None,
     ) -> bytes:
         servico_wsdl, operacao = _OPERACOES[servico]
-        url = url_servico(uf, AmbienteEnum(ambiente).value, servico, modelo=modelo)
+        url = url or url_servico(uf, AmbienteEnum(ambiente).value, servico, modelo=modelo)
         acao = f"{_WSDL_NS}{servico_wsdl}/{operacao}"
         try:
             async with self._http() as http:
@@ -272,8 +273,10 @@ class SefazClient:
 
     async def registrar_evento(
         self, env_evento_assinado: bytes, uf: str, ambiente: AmbienteEnum, modelo: int = 55,
+        url: str | None = None,
     ) -> RespostaEvento:
-        conteudo = await self._chamar(uf, ambiente, "recepcao_evento", env_evento_assinado, modelo)
+        # `url` explicita: eventos do Ambiente Nacional (ex.: Ciencia da Operacao).
+        conteudo = await self._chamar(uf, ambiente, "recepcao_evento", env_evento_assinado, modelo, url=url)
         ret = _ler_retorno(conteudo, "retEnvEvento")
         ret_evento = ret.find(f"{{{NFE_NS}}}retEvento")
         inf = ret_evento.find(f"{{{NFE_NS}}}infEvento") if ret_evento is not None else None
