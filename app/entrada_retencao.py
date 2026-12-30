@@ -9,7 +9,7 @@ import logging
 import zipfile
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.email import enviar_zip_entrada
@@ -135,3 +135,19 @@ async def processar_envio_entrada(session: AsyncSession) -> bool:
     empresa = await session.get(Empresa, empresa_id, populate_existing=True)
     return await enviar_vencidos_da_empresa(session, empresa, agora)
 
+
+async def excluir_vencidos(session: AsyncSession, agora: datetime | None = None) -> bool:
+    """Apaga o XML dos documentos ja enviados cujo `excluir_em` chegou. A linha fica, como
+    historico. Exige `enviado_em`: nunca apaga o que nao saiu por e-mail."""
+    agora = agora or _agora()
+    resultado = await session.execute(
+        update(DocumentoEntrada)
+        .where(
+            DocumentoEntrada.enviado_em.is_not(None), DocumentoEntrada.excluir_em <= agora,
+            DocumentoEntrada.xml.is_not(None),
+        )
+        .values(xml=None, excluido_em=agora)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return resultado.rowcount > 0
