@@ -1,17 +1,22 @@
-"""Documentos de entrada (NF-e/CT-e recebidos): destinatarios dos XMLs e, adiante, configuracao."""
+"""Documentos de entrada (NF-e/CT-e recebidos): configuracao, destinatarios dos XMLs e acompanhamento."""
 import secrets
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import func, select
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import get_db
 from app.email import enviar_confirmacao_destinatario
-from app.models import DestinatarioEntrada, Empresa
-from app.schemas import ConfirmarDestinatarioIn, DestinatarioEntradaIn, DestinatarioEntradaOut
+from app.models import DestinatarioEntrada, DocumentoEntrada, Empresa
+from app.schemas import (
+    ConfirmarDestinatarioIn, DestinatarioEntradaIn, DestinatarioEntradaOut, DocumentoEntradaOut,
+    DocumentoEntradaPaginaOut, EntradaConfigIn, EntradaConfigOut, EntradaResumoOut,
+)
 from app.security import ContextoAutenticado, exigir_admin_empresa
 
 router = APIRouter(prefix="/documentos-entrada", tags=["documentos-entrada"])
@@ -93,3 +98,97 @@ async def confirmar_destinatario(corpo: ConfirmarDestinatarioIn, session: AsyncS
         d.confirmado_em = datetime.now(timezone.utc)
         await session.commit()
     return {"confirmado": True}
+
+
+@router.get("/config", response_model=EntradaConfigOut)
+async def obter_config(
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa), session: AsyncSession = Depends(get_db),
+) -> EntradaConfigOut:
+    e = await session.get(Empresa, contexto.empresa_id)
+    return EntradaConfigOut(ativa=e.entrada_ativa, dias_guarda=e.entrada_dias_guarda, dias_pos_envio=e.entrada_dias_pos_envio)
+
+
+@router.put("/config", response_model=EntradaConfigOut)
+async def salvar_config(
+    corpo: EntradaConfigIn,
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa), session: AsyncSession = Depends(get_db),
+) -> EntradaConfigOut:
+    if corpo.ativa:
+        confirmados = (await session.execute(select(func.count()).select_from(DestinatarioEntrada).where(
+            DestinatarioEntrada.empresa_id == contexto.empresa_id, DestinatarioEntrada.confirmado_em.is_not(None),
+        ))).scalar_one()
+        if confirmados == 0:
+            raise HTTPException(
+                status_code=422,
+                detail="Cadastre e confirme ao menos um e-mail destinatário antes de ativar: sem ele os XMLs não têm para onde ir.")
+    e = await session.get(Empresa, contexto.empresa_id)
+    # Mudar X/Y so vale dali em diante: o excluir_em de quem ja foi enviado nao e recalculado.
+    e.entrada_ativa, e.entrada_dias_guarda, e.entrada_dias_pos_envio = corpo.ativa, corpo.dias_guarda, corpo.dias_pos_envio
+    await session.commit()
+    return EntradaConfigOut(ativa=e.entrada_ativa, dias_guarda=e.entrada_dias_guarda, dias_pos_envio=e.entrada_dias_pos_envio)
+
+
+@router.get("/resumo", response_model=EntradaResumoOut)
+async def resumo(
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa), session: AsyncSession = Depends(get_db),
+) -> EntradaResumoOut:
+    D = DocumentoEntrada
+    contar = lambda *cond: func.count().filter(*cond)  # noqa: E731
+    linha = (await session.execute(select(
+        func.count(),
+        contar(D.situacao_xml == "completo", D.enviado_em.is_(None), D.excluido_em.is_(None), D.envio_erro.is_(None)),
+        contar(D.enviado_em.is_not(None), D.excluido_em.is_(None)),
+        contar(D.excluido_em.is_not(None)),
+        contar(or_(D.envio_erro.is_not(None), D.ciencia_erro.is_not(None))),
+        contar(D.situacao_xml == "sem_xml_completo"),
+    ).where(D.empresa_id == contexto.empresa_id))).one()
+    return EntradaResumoOut(
+        coletados=linha[0], aguardando_prazo=linha[1], enviados=linha[2], excluidos=linha[3],
+        com_erro=linha[4], sem_xml_completo=linha[5])
+
+
+_POR_PAGINA = 50
+
+
+@router.get("", response_model=DocumentoEntradaPaginaOut)
+async def listar(
+    tipo: Literal["nfe", "cte"] | None = None,
+    situacao: Literal["resumo", "completo", "sem_xml_completo", "enviado", "excluido", "com_erro"] | None = None,
+    pagina: int = Query(1, ge=1),
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa), session: AsyncSession = Depends(get_db),
+) -> DocumentoEntradaPaginaOut:
+    D = DocumentoEntrada
+    filtros = [D.empresa_id == contexto.empresa_id]
+    if tipo:
+        filtros.append(D.tipo == tipo)
+    if situacao == "enviado":
+        filtros += [D.enviado_em.is_not(None), D.excluido_em.is_(None)]
+    elif situacao == "excluido":
+        filtros.append(D.excluido_em.is_not(None))
+    elif situacao == "com_erro":
+        filtros.append(or_(D.envio_erro.is_not(None), D.ciencia_erro.is_not(None)))
+    elif situacao:
+        filtros.append(D.situacao_xml == situacao)
+    total = (await session.execute(select(func.count()).select_from(D).where(*filtros))).scalar_one()
+    # O XML nunca sai por aqui: so os campos de acompanhamento.
+    itens = (await session.execute(
+        select(D).where(*filtros).order_by(D.recebido_em.desc(), D.nsu.desc())
+        .limit(_POR_PAGINA).offset((pagina - 1) * _POR_PAGINA)
+    )).scalars().all()
+    return DocumentoEntradaPaginaOut(total=total, pagina=pagina, itens=list(itens))
+
+
+@router.post("/{documento_id}/reenviar", status_code=204)
+async def reenviar(
+    documento_id: uuid.UUID,
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa), session: AsyncSession = Depends(get_db),
+) -> Response:
+    d = await session.get(DocumentoEntrada, documento_id)
+    if d is None or d.empresa_id != contexto.empresa_id:
+        raise HTTPException(status_code=404, detail="Documento não encontrado.")
+    if d.excluido_em is not None or d.xml is None:
+        raise HTTPException(status_code=409, detail="O XML deste documento já foi apagado: não há o que reenviar.")
+    d.enviado_em = d.excluir_em = d.envio_proxima_em = d.envio_erro = None
+    d.envio_tentativas = 0
+    await session.commit()
+    return Response(status_code=204)

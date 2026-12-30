@@ -889,3 +889,50 @@ class DestinatarioEntradaOut(BaseModel):
 
 class ConfirmarDestinatarioIn(BaseModel):
     token: str = Field(min_length=1, max_length=64)
+
+
+class EntradaConfigIn(BaseModel):
+    ativa: bool
+    dias_guarda: int = Field(ge=0, le=365)
+    dias_pos_envio: int = Field(ge=0, le=365)
+
+
+class EntradaConfigOut(BaseModel):
+    ativa: bool
+    dias_guarda: int
+    dias_pos_envio: int
+
+
+class EntradaResumoOut(BaseModel):
+    coletados: int
+    aguardando_prazo: int
+    enviados: int
+    excluidos: int
+    com_erro: int
+    sem_xml_completo: int
+
+
+class DocumentoEntradaOut(BaseModel):
+    id: uuid.UUID
+    tipo: str
+    chave_acesso: str
+    emitente_cnpj: str | None
+    emitente_nome: str | None
+    valor: Decimal | None
+    emitida_em: datetime | None
+    cancelada: bool
+    situacao_xml: str
+    recebido_em: datetime
+    enviado_em: datetime | None
+    excluir_em: datetime | None
+    excluido_em: datetime | None
+    envio_erro: str | None
+    ciencia_erro: str | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DocumentoEntradaPaginaOut(BaseModel):
+    total: int
+    pagina: int
+    itens: list[DocumentoEntradaOut]
