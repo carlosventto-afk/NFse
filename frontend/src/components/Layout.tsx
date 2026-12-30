@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  Building2, ChevronDown, ClipboardList, ChevronsLeft, ChevronsRight, CreditCard, FilePlus2, FileText, LayoutDashboard,
+  Building2, ChevronDown, ClipboardList, ChevronsLeft, ChevronsRight, CreditCard, FilePlus2, FileText, Inbox, LayoutDashboard,
   Menu, PackageCheck, PackagePlus, Radar, Receipt, Search, Settings, Tag, Upload, Users, type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -54,6 +54,7 @@ const GRUPOS_NAV: ItemNav[][] = [
     { to: "/formas-pagamento", label: "Formas de pagamento", icone: CreditCard, termos: "cartao pix dinheiro credito debito bandeira tpag" },
   ],
   [
+    { to: "/documentos-entrada", label: "Notas de entrada", icone: Inbox, termos: "nfe cte recebidas xml fornecedor ciencia operacao distribuicao", soAdmin: true },
     { to: "/nfstock", label: "NFstock", icone: PackageCheck, termos: "alterdata integracao envio token xml contador", soAdmin: true },
     { to: "/editar-empresa", label: "Configurações", icone: Settings, termos: "empresa certificado numeracao serie" },
     { to: "/cadastro-empresa", label: "Cadastrar empresa", icone: Building2, termos: "nova empresa cnpj" },
