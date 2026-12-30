@@ -11,7 +11,7 @@ AGORA = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
 async def _doc(db_session, empresa, n=1, **kw) -> DocumentoEntrada:
     d = DocumentoEntrada(
         empresa_id=empresa.id, tipo="nfe", chave_acesso=f"{n:044d}", nsu=n, situacao_xml="completo",
-        xml=b"<x/>", recebido_em=AGORA - timedelta(days=60), **kw)
+        recebido_em=AGORA - timedelta(days=60), **{"xml": b"<x/>", **kw})
     db_session.add(d)
     await db_session.commit()
     return d
