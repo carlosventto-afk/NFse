@@ -18,6 +18,8 @@ import PainelPage from "./pages/PainelPage";
 import MonitorNfsePage from "./pages/MonitorNfsePage";
 import FormasPagamentoPage from "./pages/FormasPagamentoPage";
 import NfstockPage from "./pages/NfstockPage";
+import DocumentosEntradaPage from "./pages/DocumentosEntradaPage";
+import ConfirmarDestinatarioPage from "./pages/ConfirmarDestinatarioPage";
 import PedidosServicoPage from "./pages/PedidosServicoPage";
 import ProdutosPage from "./pages/ProdutosPage";
 import EmissaoNfePage from "./pages/EmissaoNfePage";
@@ -31,6 +33,7 @@ export default function App() {
           <Route path="/esqueci-senha" element={<EsqueciSenhaPage />} />
           <Route path="/redefinir-senha" element={<RedefinirSenhaPage />} />
           <Route path="/aceitar-convite" element={<AceitarConvitePage />} />
+          <Route path="/confirmar-destinatario" element={<ConfirmarDestinatarioPage />} />
           <Route element={<RotaProtegida />}>
             <Route path="/" element={<Navigate to="/selecionar-empresa" replace />} />
             <Route path="/selecionar-empresa" element={<SelecionarEmpresaPage />} />
@@ -50,6 +53,7 @@ export default function App() {
               <Route path="/produtos" element={<ProdutosPage />} />
               <Route path="/formas-pagamento" element={<FormasPagamentoPage />} />
               <Route path="/nfstock" element={<NfstockPage />} />
+              <Route path="/documentos-entrada" element={<DocumentosEntradaPage />} />
               <Route path="/emitir-nfe" element={<RotaEmissaoNfe modelo={55} />} />
               <Route path="/emitir-nfce" element={<RotaEmissaoNfe modelo={65} />} />
               <Route path="/notas-nfe" element={<RedirecionarParaNotas documento="nfe" />} />

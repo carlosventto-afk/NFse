@@ -875,3 +875,73 @@ class NfstockHistoricoIn(BaseModel):
     """Sem `desde`, envia todas as notas ja emitidas pela empresa."""
 
     desde: date | None = None
+
+
+class DestinatarioEntradaIn(BaseModel):
+    email: EmailStr = Field(max_length=254)
+
+
+class DestinatarioEntradaOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    confirmado: bool
+
+
+class ConfirmarDestinatarioIn(BaseModel):
+    token: str = Field(min_length=1, max_length=64)
+
+
+class EntradaConfigIn(BaseModel):
+    ativa: bool
+    dias_guarda: int = Field(ge=0, le=365)
+    dias_pos_envio: int = Field(ge=0, le=365)
+
+
+class EntradaConfigOut(BaseModel):
+    ativa: bool
+    dias_guarda: int
+    dias_pos_envio: int
+
+
+class EntradaResumoOut(BaseModel):
+    coletados: int
+    aguardando_prazo: int
+    enviados: int
+    excluidos: int
+    com_erro: int
+    sem_xml_completo: int
+
+
+class DocumentoEntradaOut(BaseModel):
+    id: uuid.UUID
+    tipo: str
+    chave_acesso: str
+    emitente_cnpj: str | None
+    emitente_nome: str | None
+    valor: Decimal | None
+    emitida_em: datetime | None
+    cancelada: bool
+    situacao_xml: str
+    recebido_em: datetime
+    enviado_em: datetime | None
+    excluir_em: datetime | None
+    excluido_em: datetime | None
+    envio_erro: str | None
+    ciencia_erro: str | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DocumentoEntradaPaginaOut(BaseModel):
+    total: int
+    pagina: int
+    itens: list[DocumentoEntradaOut]
+
+
+class ColetaEntradaOut(BaseModel):
+    tipo: str
+    ultima_consulta_em: datetime | None
+    proxima_consulta_em: datetime
+    ultimo_erro: str | None
+
+    model_config = ConfigDict(from_attributes=True)

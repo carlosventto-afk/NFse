@@ -229,6 +229,11 @@ class Empresa(Base):
     # enviadas -- ligar a integracao nao despeja o historico inteiro la.
     nfstock_token_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
     nfstock_ativo_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Documentos de entrada (NF-e/CT-e recebidos): guarda o XML X dias, envia por e-mail
+    # e apaga Y dias depois do envio.
+    entrada_ativa: Mapped[bool] = mapped_column(default=False, server_default=text("false"), nullable=False)
+    entrada_dias_guarda: Mapped[int] = mapped_column(default=30, server_default=text("30"), nullable=False)
+    entrada_dias_pos_envio: Mapped[int] = mapped_column(default=30, server_default=text("30"), nullable=False)
     # Responsavel pela licenca desta empresa — conta contra plano.limite_empresas
     # do titular. Nullable no banco por decisao do plano de implementacao
     # (docs/superpowers/plans/2026-08-12-multiempresa-licenciamento-plan.md) —
@@ -716,3 +721,73 @@ class EventoNotaNacional(Base):
     tipo: Mapped[str] = mapped_column(String(60), nullable=False)
     xml: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     recebido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
+
+
+class DistribuicaoDfe(Base):
+    """Cursor de NSU da Distribuicao DF-e, por empresa e tipo (nfe | cte)."""
+
+    __tablename__ = "distribuicao_dfe"
+    __table_args__ = (UniqueConstraint("empresa_id", "tipo", name="uq_distribuicao_dfe_empresa_tipo"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    empresa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("empresas.id"), nullable=False)
+    tipo: Mapped[str] = mapped_column(String(3), nullable=False)
+    # CNPJ a que o ultimo_nsu se refere: se o da empresa mudar, recomeca do zero.
+    cnpj: Mapped[str] = mapped_column(String(14), nullable=False)
+    ultimo_nsu: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    max_nsu: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    proxima_consulta_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_agora, nullable=False, index=True
+    )
+    ultima_consulta_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ultimo_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    em_carga: Mapped[bool] = mapped_column(default=False, nullable=False)
+
+
+class DocumentoEntrada(Base):
+    """NF-e/CT-e recebido. O XML e depositado ate ser enviado por e-mail e entao apagado."""
+
+    __tablename__ = "documentos_entrada"
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "tipo", "chave_acesso", name="uq_documentos_entrada_chave"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    empresa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("empresas.id"), nullable=False, index=True)
+    tipo: Mapped[str] = mapped_column(String(3), nullable=False)
+    chave_acesso: Mapped[str] = mapped_column(String(44), nullable=False)
+    nsu: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    emitente_cnpj: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    emitente_nome: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    valor: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    emitida_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelada: Mapped[bool] = mapped_column(default=False, server_default=text("false"), nullable=False)
+    # resumo | completo | sem_xml_completo
+    situacao_xml: Mapped[str] = mapped_column(String(20), nullable=False)
+    xml: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    recebido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
+    # Ciencia da Operacao: None | registrada | erro
+    ciencia_status: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    ciencia_tentativas: Mapped[int] = mapped_column(default=0, server_default=text("0"), nullable=False)
+    ciencia_proxima_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ciencia_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    enviado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    excluir_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    excluido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    envio_tentativas: Mapped[int] = mapped_column(default=0, server_default=text("0"), nullable=False)
+    envio_proxima_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    envio_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class DestinatarioEntrada(Base):
+    """E-mail que recebe os XMLs de entrada. So conta depois de confirmado."""
+
+    __tablename__ = "destinatarios_entrada"
+    __table_args__ = (UniqueConstraint("empresa_id", "email", name="uq_destinatarios_entrada_email"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    empresa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("empresas.id"), nullable=False)
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    token_confirmacao: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    confirmado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora, nullable=False)
