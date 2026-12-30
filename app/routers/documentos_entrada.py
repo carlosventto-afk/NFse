@@ -6,16 +6,16 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import get_db
 from app.email import enviar_confirmacao_destinatario
-from app.models import DestinatarioEntrada, DocumentoEntrada, Empresa
+from app.models import DestinatarioEntrada, DistribuicaoDfe, DocumentoEntrada, Empresa
 from app.schemas import (
     ConfirmarDestinatarioIn, DestinatarioEntradaIn, DestinatarioEntradaOut, DocumentoEntradaOut,
-    DocumentoEntradaPaginaOut, EntradaConfigIn, EntradaConfigOut, EntradaResumoOut,
+    ColetaEntradaOut, DocumentoEntradaPaginaOut, EntradaConfigIn, EntradaConfigOut, EntradaResumoOut,
 )
 from app.security import ContextoAutenticado, exigir_admin_empresa
 
@@ -54,7 +54,8 @@ async def criar_destinatario(
     await session.commit()
     link = f"{get_settings().app_base_url}/confirmar-destinatario?token={d.token_confirmacao}"
     try:
-        await enviar_confirmacao_destinatario(email, link)
+        empresa = await session.get(Empresa, contexto.empresa_id)
+        await enviar_confirmacao_destinatario(email, link, empresa.razao_social or empresa.cnpj)
     except Exception as exc:
         # O cadastro fica; o admin remove e cadastra de novo se o e-mail nao chegou.
         raise HTTPException(
@@ -186,9 +187,29 @@ async def reenviar(
     d = await session.get(DocumentoEntrada, documento_id)
     if d is None or d.empresa_id != contexto.empresa_id:
         raise HTTPException(status_code=404, detail="Documento não encontrado.")
-    if d.excluido_em is not None or d.xml is None:
-        raise HTTPException(status_code=409, detail="O XML deste documento já foi apagado: não há o que reenviar.")
-    d.enviado_em = d.excluir_em = d.envio_proxima_em = d.envio_erro = None
-    d.envio_tentativas = 0
+    # UPDATE condicionado: se o worker apagar o XML entre a leitura e aqui, nada e alterado e o
+    # historico de envio nao se perde.
+    resultado = await session.execute(
+        update(DocumentoEntrada)
+        .where(DocumentoEntrada.id == documento_id, DocumentoEntrada.xml.is_not(None), DocumentoEntrada.excluido_em.is_(None))
+        .values(enviado_em=None, excluir_em=None, envio_proxima_em=None, envio_erro=None, envio_tentativas=0)
+        .execution_options(synchronize_session=False)
+    )
+    if resultado.rowcount == 0:
+        await session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Este documento não tem XML guardado (ainda não chegou completo ou já foi apagado): não há o que reenviar.")
     await session.commit()
     return Response(status_code=204)
+
+
+@router.get("/coleta", response_model=list[ColetaEntradaOut])
+async def situacao_da_coleta(
+    contexto: ContextoAutenticado = Depends(exigir_admin_empresa), session: AsyncSession = Depends(get_db),
+) -> list[DistribuicaoDfe]:
+    """Ultima consulta e ultimo erro de cada cursor (NF-e e CT-e): sem isso, certificado vencido
+    ou recusa da SEFAZ ficam invisiveis."""
+    return list((await session.execute(
+        select(DistribuicaoDfe).where(DistribuicaoDfe.empresa_id == contexto.empresa_id).order_by(DistribuicaoDfe.tipo)
+    )).scalars())

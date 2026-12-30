@@ -1,6 +1,6 @@
 # NF-e e CT-e de entrada: coleta, guarda por prazo, envio por e-mail e exclusão
 
-Data: 2026-12-29. Estado: aprovado em conversa nas decisões de escopo; aguardando aprovação do documento.
+Data: 2026-12-29. Estado: aprovado e implementado na branch `feat/documentos-entrada` (2026-12-30), ainda sem deploy e sem teste contra a SEFAZ real.
 
 ## Intenção e por quê
 

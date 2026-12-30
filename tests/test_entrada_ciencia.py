@@ -145,3 +145,21 @@ async def test_certificado_vencido_registra_erro_sem_chamar_a_sefaz(db_session, 
     await ciencia.registrar_ciencias_pendentes(db_session)
     d = await _recarregar(db_session, d)
     assert chamadas == [] and d.ciencia_status == "erro" and "vencido" in d.ciencia_erro
+
+
+async def test_falha_local_nao_gasta_as_7_tentativas(db_session, monkeypatch):
+    empresa, _ = await _empresa(db_session, certificado_valido_ate=datetime.now(timezone.utc) - timedelta(days=1))
+    d = await _resumo(db_session, empresa, ciencia_tentativas=6)
+    _sefaz(monkeypatch)
+    await ciencia.registrar_ciencias_pendentes(db_session)
+    d = await _recarregar(db_session, d)
+    assert d.ciencia_tentativas == 6 and d.situacao_xml == "resumo" and d.ciencia_status == "erro"
+
+
+async def test_falha_de_rede_nao_gasta_tentativa(db_session, monkeypatch):
+    empresa, _ = await _empresa(db_session)
+    d = await _resumo(db_session, empresa, ciencia_tentativas=6)
+    _sefaz(monkeypatch, SefazTransporteError("caiu"))
+    await ciencia.registrar_ciencias_pendentes(db_session)
+    d = await _recarregar(db_session, d)
+    assert d.ciencia_tentativas == 6 and d.situacao_xml == "resumo"

@@ -167,3 +167,24 @@ async def test_processar_envio_pega_a_empresa_com_pendencia(db_session, monkeypa
     await db_session.refresh(d)
     assert d.enviado_em is not None
     assert await retencao.processar_envio_entrada(db_session) is False
+
+
+async def test_envio_e_no_maximo_um_por_dia_por_empresa(db_session, monkeypatch):
+    empresa = await _empresa(db_session)
+    await _doc(db_session, empresa, 1)
+    enviados = _smtp(monkeypatch)
+    await retencao.enviar_vencidos_da_empresa(db_session, empresa, AGORA)
+    d2 = await _doc(db_session, empresa, 2)
+    assert await retencao.enviar_vencidos_da_empresa(db_session, empresa, AGORA + timedelta(hours=2)) is False
+    assert len(enviados) == 1
+    assert await retencao.enviar_vencidos_da_empresa(db_session, empresa, AGORA + timedelta(hours=24)) is True
+    await db_session.refresh(d2)
+    assert d2.enviado_em is not None and len(enviados) == 2
+
+
+async def test_depois_de_6_falhas_para_de_tentar_ate_reenvio_manual(db_session, monkeypatch):
+    empresa = await _empresa(db_session)
+    d = await _doc(db_session, empresa, envio_tentativas=retencao.MAX_TENTATIVAS, envio_erro="recusado")
+    enviados = _smtp(monkeypatch)
+    assert await retencao.enviar_vencidos_da_empresa(db_session, empresa, AGORA) is False
+    assert await retencao.processar_envio_entrada(db_session) is False and enviados == []

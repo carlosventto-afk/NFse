@@ -56,7 +56,7 @@ async def registrar_ciencias_pendentes(
     doc.ciencia_proxima_em = _agora() + RESERVA
     await session.commit()
 
-    sucesso, erro = False, None
+    sucesso, erro, resposta_da_sefaz = False, None, False
     if empresa.certificado_valido_ate < _agora():
         erro = "Certificado digital vencido. Envie o novo em Configurações."
     else:
@@ -67,7 +67,7 @@ async def registrar_ciencias_pendentes(
                 if empresa.certificado_senha_cifrada else None
             )
             resposta = await registrar_ciencia(pfx, senha, doc.chave_acesso, empresa.cnpj, transport=transport)
-            sucesso = resposta.registrada
+            resposta_da_sefaz, sucesso = True, resposta.registrada
             if not sucesso:
                 erro = f"A SEFAZ recusou a Ciência ({resposta.c_stat}): {resposta.x_motivo}"
         except SefazTransporteError as exc:
@@ -75,11 +75,14 @@ async def registrar_ciencias_pendentes(
         except (CertificateError, InvalidToken, ValueError) as exc:
             erro = f"Não foi possível usar o certificado digital. Reenvie-o em Configurações. {exc}".strip()
 
-    doc.ciencia_tentativas += 1
+    # So resposta da SEFAZ gasta tentativa: certificado vencido ou rede fora do ar nao podem
+    # esgotar os 7 dias sem que nenhuma Ciencia tenha sido enviada.
+    if resposta_da_sefaz:
+        doc.ciencia_tentativas += 1
     doc.ciencia_status = "registrada" if sucesso else "erro"
     doc.ciencia_erro = None if sucesso else erro
     doc.ciencia_proxima_em = _agora() + REPETICAO
-    if doc.ciencia_tentativas >= MAX_TENTATIVAS:
+    if resposta_da_sefaz and doc.ciencia_tentativas >= MAX_TENTATIVAS:
         # Ciencia registrada ha uma semana e o XML completo nao veio (ou ela nunca passou).
         doc.situacao_xml = "sem_xml_completo"
     await session.commit()

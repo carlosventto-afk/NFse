@@ -9,8 +9,9 @@ import logging
 import zipfile
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.email import enviar_zip_entrada
 from app.models import DestinatarioEntrada, DocumentoEntrada, Empresa
@@ -19,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 LIMITE_ANEXO = 15 * 1024 * 1024
 LOTE_MAXIMO = 500
+MAX_TENTATIVAS = 6  # depois disso so o botao Reenviar tenta de novo
+INTERVALO_ENVIO = timedelta(hours=23)  # no maximo um envio por dia por empresa
 BACKOFF = [timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=2), timedelta(hours=6)]
 
 
@@ -38,7 +41,14 @@ def _elegiveis(agora: datetime):
         DocumentoEntrada.situacao_xml == "completo", DocumentoEntrada.xml.is_not(None),
         DocumentoEntrada.enviado_em.is_(None), DocumentoEntrada.excluido_em.is_(None),
         or_(DocumentoEntrada.envio_proxima_em.is_(None), DocumentoEntrada.envio_proxima_em <= agora),
+        DocumentoEntrada.envio_tentativas < MAX_TENTATIVAS,
     )
+
+
+def _enviou_hoje(empresa_id, agora: datetime):
+    # Alias: sem ele a subconsulta se correlaciona com o DocumentoEntrada da consulta externa.
+    outro = aliased(DocumentoEntrada)
+    return select(outro.id).where(outro.empresa_id == empresa_id, outro.enviado_em > agora - INTERVALO_ENVIO).exists()
 
 
 def _grupos(docs: list[DocumentoEntrada]) -> list[list[DocumentoEntrada]]:
@@ -68,6 +78,8 @@ async def enviar_vencidos_da_empresa(
     """Envia os XMLs da empresa cujo prazo X venceu. True se tentou enviar algo."""
     agora = agora or _agora()
     if not empresa.entrada_ativa:
+        return False
+    if (await session.execute(select(literal(1)).where(_enviou_hoje(empresa.id, agora)))).first():
         return False
     emails = list((await session.execute(
         select(DestinatarioEntrada.email).where(
@@ -125,7 +137,7 @@ async def processar_envio_entrada(session: AsyncSession) -> bool:
         select(DocumentoEntrada.empresa_id)
         .join(Empresa, Empresa.id == DocumentoEntrada.empresa_id)
         .where(
-            Empresa.entrada_ativa.is_(True), _elegiveis(agora), _confirmado_da(Empresa.id),
+            Empresa.entrada_ativa.is_(True), _elegiveis(agora), _confirmado_da(Empresa.id), ~_enviou_hoje(Empresa.id, agora),
             DocumentoEntrada.recebido_em <= agora - func.make_interval(0, 0, 0, Empresa.entrada_dias_guarda),
         ).limit(1)
     )).scalar_one_or_none()
@@ -145,6 +157,11 @@ async def excluir_vencidos(session: AsyncSession, agora: datetime | None = None)
         .where(
             DocumentoEntrada.enviado_em.is_not(None), DocumentoEntrada.excluir_em <= agora,
             DocumentoEntrada.xml.is_not(None),
+            # Empresa desativada ou sem destinatario confirmado: nada e apagado (o admin pode ter
+            # percebido que os e-mails foram para o lugar errado).
+            DocumentoEntrada.empresa_id.in_(
+                select(Empresa.id).where(Empresa.entrada_ativa.is_(True), _confirmado_da(Empresa.id))
+            ),
         )
         .values(xml=None, excluido_em=agora)
         .execution_options(synchronize_session=False)

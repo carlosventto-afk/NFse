@@ -48,7 +48,7 @@ async def enviar_redefinicao_senha(destinatario: str, link: str) -> None:
     )
 
 
-async def enviar_confirmacao_destinatario(destinatario: str, link: str) -> None:
+async def enviar_confirmacao_destinatario(destinatario: str, link: str, empresa: str | None = None) -> None:
     settings = get_settings()
     mensagem = EmailMessage()
     mensagem["From"] = settings.smtp_user
@@ -56,9 +56,9 @@ async def enviar_confirmacao_destinatario(destinatario: str, link: str) -> None:
     mensagem["Subject"] = "Confirme o recebimento dos XMLs - NFS-e Automatizada"
     mensagem.set_content(
         "Este e-mail foi indicado para receber e GUARDAR os XMLs de notas fiscais de entrada "
-        "(NF-e e CT-e) de uma empresa. O sistema guarda os arquivos so por um tempo e depois os apaga: "
+        f"(NF-e e CT-e) da empresa {empresa or 'que o cadastrou'}. O sistema guarda os arquivos so por um tempo e depois os apaga: "
         "quem recebe por e-mail e responsavel por manter a guarda legal.\n\n"
-        f"Para confirmar que voce recebe e guarda esses arquivos, clique:\n{link}\n\n"
+        f"Para confirmar que voce recebe e guarda esses arquivos, abra o link e clique em Confirmar:\n{link}\n\n"
         "Se voce nao reconhece este pedido, ignore este e-mail: sem a confirmacao nada sera enviado."
     )
     await aiosmtplib.send(

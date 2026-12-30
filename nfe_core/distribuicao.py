@@ -148,9 +148,14 @@ class DistribuicaoClient:
                 if not isinstance(dz.tag, str) or etree.QName(dz).localname != "docZip":
                     continue
                 schema = (dz.get("schema") or "").split("_")[0]
-                documentos.append(DocumentoDistribuido(
-                    nsu=int(dz.get("NSU") or 0), schema=schema, xml=_descompactar((dz.text or "").strip()),
-                ))
+                texto = (dz.text or "").strip()
+                try:
+                    xml = _descompactar(texto)
+                except SefazTransporteError:
+                    # docZip ilegivel nao pode travar o NSU: segue o texto bruto, que a coleta guarda
+                    # como documento ilegivel.
+                    xml = texto.encode()
+                documentos.append(DocumentoDistribuido(nsu=int(dz.get("NSU") or 0), schema=schema, xml=xml))
         return RespostaDistribuicao(
             c_stat=_txt(ret, "cStat"), x_motivo=_txt(ret, "xMotivo"),
             ult_nsu=int(_txt(ret, "ultNSU") or 0), max_nsu=int(_txt(ret, "maxNSU") or 0),

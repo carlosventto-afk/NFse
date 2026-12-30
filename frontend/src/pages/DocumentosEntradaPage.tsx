@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   adicionarDestinatarioEntrada, listarDestinatariosEntrada, listarDocumentosEntrada, obterConfigEntrada,
-  obterResumoEntrada, reenviarDocumentoEntrada, removerDestinatarioEntrada, salvarConfigEntrada,
-  type ConfigEntrada, type DestinatarioEntrada, type DocumentoEntrada, type PaginaDocumentosEntrada, type ResumoEntrada,
+  obterColetaEntrada, obterResumoEntrada, reenviarDocumentoEntrada, removerDestinatarioEntrada, salvarConfigEntrada,
+  type ColetaEntrada, type ConfigEntrada, type DestinatarioEntrada, type DocumentoEntrada, type PaginaDocumentosEntrada, type ResumoEntrada,
 } from "../api/documentosEntrada";
 import CabecalhoPagina from "../components/CabecalhoPagina";
 import { formatarData, formatarMoeda } from "../lib/formato";
@@ -21,6 +21,7 @@ export default function DocumentosEntradaPage() {
   const [config, setConfig] = useState<ConfigEntrada | null>(null);
   const [destinatarios, setDestinatarios] = useState<DestinatarioEntrada[]>([]);
   const [resumo, setResumo] = useState<ResumoEntrada | null>(null);
+  const [coleta, setColeta] = useState<ColetaEntrada[]>([]);
   const [pagina, setPagina] = useState<PaginaDocumentosEntrada | null>(null);
   const [tipo, setTipo] = useState("");
   const [situacao, setSituacao] = useState("");
@@ -51,7 +52,10 @@ export default function DocumentosEntradaPage() {
   );
 
   const carregarTudo = useCallback(async () => {
-    const [c, d, r] = await Promise.all([obterConfigEntrada(), listarDestinatariosEntrada(), obterResumoEntrada()]);
+    const [c, d, r, col] = await Promise.all([
+      obterConfigEntrada(), listarDestinatariosEntrada(), obterResumoEntrada(), obterColetaEntrada(),
+    ]);
+    setColeta(col);
     setConfig(c);
     setDestinatarios(d);
     setResumo(r);
@@ -106,6 +110,12 @@ export default function DocumentosEntradaPage() {
       {erro && <p className="erro" role="alert">{erro}</p>}
       {aviso && <p role="status">{aviso}</p>}
 
+      {coleta.filter((c) => c.ultimo_erro).map((c) => (
+        <p key={c.tipo} className="erro" role="alert">
+          Coleta de {c.tipo === "nfe" ? "NF-e" : "CT-e"}: {c.ultimo_erro} (próxima tentativa {dataHora(c.proxima_consulta_em)})
+        </p>
+      ))}
+
       {resumo && (
         <div className="tiles">
           <div className="tile"><span className="tile-valor">{resumo.coletados}</span><span className="tile-rotulo">Coletados</span></div>
@@ -148,12 +158,12 @@ export default function DocumentosEntradaPage() {
 
       {config && (
         <form className="painel" style={{ marginTop: "1rem" }} onSubmit={salvarConfig}>
-          <div className="painel-titulo"><h2>{config.ativa ? "Coleta ligada" : "Coleta desligada"}</h2></div>
+          <div className="painel-titulo"><h2>{coleta.length > 0 ? "Coleta ligada" : "Coleta desligada"}</h2></div>
           <div className="painel-corpo">
             <div className="form-linha">
               <label>
                 <input type="checkbox" checked={config.ativa} onChange={(e) => setConfig({ ...config, ativa: e.target.checked })} />{" "}
-                Coletar NF-e e CT-e de entrada (só as novas; exige um destinatário confirmado)
+                Coletar NF-e e CT-e de entrada (exige um destinatário confirmado). A primeira consulta traz o que a SEFAZ ainda guarda e registra a Ciência da Operação das NF-e recebidas.
               </label>
             </div>
             <div className="form-linha">

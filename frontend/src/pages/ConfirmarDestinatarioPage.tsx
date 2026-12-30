@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { confirmarDestinatarioEntrada } from "../api/documentosEntrada";
 import LogoVTR from "../components/LogoVTR";
@@ -7,23 +7,34 @@ import LogoVTR from "../components/LogoVTR";
 export default function ConfirmarDestinatarioPage() {
   const [parametros] = useSearchParams();
   const token = parametros.get("token") ?? "";
-  const [estado, setEstado] = useState<"confirmando" | "ok" | "erro">(token ? "confirmando" : "erro");
+  const [estado, setEstado] = useState<"aguardando" | "confirmando" | "ok" | "erro">(token ? "aguardando" : "erro");
   const [mensagem, setMensagem] = useState(token ? "" : "Link inválido (sem token).");
 
-  useEffect(() => {
-    if (!token) return;
+  // So confirma no clique: um leitor de e-mail que abra o link sozinho nao pode confirmar por ninguem.
+  function confirmar() {
+    setEstado("confirmando");
     confirmarDestinatarioEntrada(token)
       .then(() => setEstado("ok"))
       .catch((e) => {
         setMensagem(e instanceof Error ? e.message : "Não foi possível confirmar.");
         setEstado("erro");
       });
-  }, [token]);
+  }
 
   return (
     <div className="tela-auth">
       <div className="cartao">
         <div className="marca-auth"><LogoVTR tamanho={26} /><span className="wordmark">VTR</span> NFS-e</div>
+        {estado === "aguardando" && (
+          <>
+            <h1>Confirmar recebimento dos XMLs</h1>
+            <p>
+              Este e-mail foi indicado para receber e guardar os XMLs de NF-e e CT-e de entrada de uma empresa. Só confirme se você
+              reconhece o pedido e vai guardar os arquivos (a guarda legal é de 5 anos).
+            </p>
+            <button type="button" onClick={confirmar}>Confirmar</button>
+          </>
+        )}
         {estado === "confirmando" && <p role="status">Confirmando…</p>}
         {estado === "ok" && (
           <>

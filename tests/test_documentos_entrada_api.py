@@ -138,3 +138,20 @@ async def test_empresa_so_ve_os_proprios_documentos(db_session, api):
     outro_doc = await _doc(db_session, outra, 3)
     assert (await api("POST", f"/{outro_doc.id}/reenviar", token)).status_code == 404
     assert mio.id
+
+
+async def test_coleta_expoe_o_erro_de_cada_cursor(db_session, api):
+    from app.models import DistribuicaoDfe
+    empresa, token = await _admin(db_session)
+    db_session.add(DistribuicaoDfe(
+        empresa_id=empresa.id, tipo="nfe", cnpj=empresa.cnpj, ultimo_erro="656: consumo indevido"))
+    await db_session.commit()
+    r = (await api("GET", "/coleta", token)).json()
+    assert r[0]["tipo"] == "nfe" and r[0]["ultimo_erro"] == "656: consumo indevido"
+
+
+async def test_reenviar_resumo_diz_que_nao_ha_xml(db_session, api):
+    empresa, token = await _admin(db_session)
+    d = await _doc(db_session, empresa, situacao_xml="resumo", xml=None)
+    r = await api("POST", f"/{d.id}/reenviar", token)
+    assert r.status_code == 409 and "ainda não chegou" in r.json()["detail"]

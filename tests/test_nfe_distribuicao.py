@@ -83,3 +83,11 @@ async def test_http_500_sem_fault_levanta_transporte_error():
     c = _cliente("nfe", b"erro interno", status=500)
     with pytest.raises(SefazTransporteError):
         await c.distribuir(CNPJ, "15", 0)
+
+
+async def test_doczip_corrompido_nao_derruba_o_lote():
+    ruim = '<docZip NSU="000000000000013" schema="procNFe_v1.01.xsd">naoebase64gzip</docZip>'
+    docs = ruim + _doczip(14, "procNFe_v1.01.xsd", b"<ok/>")
+    r = await _cliente("nfe", _resposta("nfe", "138", "ok", 14, 14, docs)).distribuir(CNPJ, "15", 12)
+    assert [(d.nsu, d.schema) for d in r.documentos] == [(13, "procNFe"), (14, "procNFe")]
+    assert r.documentos[0].xml == b"naoebase64gzip" and r.documentos[1].xml == b"<ok/>"

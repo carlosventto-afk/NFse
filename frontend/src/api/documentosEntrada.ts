@@ -49,6 +49,14 @@ export interface PaginaDocumentosEntrada {
 
 export const obterConfigEntrada = () => apiFetch<ConfigEntrada>(`${BASE}/config`);
 export const salvarConfigEntrada = (config: ConfigEntrada) => apiFetchJson<ConfigEntrada>(`${BASE}/config`, "PUT", config);
+export interface ColetaEntrada {
+  tipo: "nfe" | "cte";
+  ultima_consulta_em: string | null;
+  proxima_consulta_em: string;
+  ultimo_erro: string | null;
+}
+
+export const obterColetaEntrada = () => apiFetch<ColetaEntrada[]>(`${BASE}/coleta`);
 export const obterResumoEntrada = () => apiFetch<ResumoEntrada>(`${BASE}/resumo`);
 
 export const listarDestinatariosEntrada = () => apiFetch<DestinatarioEntrada[]>(`${BASE}/destinatarios`);

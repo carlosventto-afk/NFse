@@ -22,7 +22,7 @@ def api(db_session, monkeypatch):
     app.dependency_overrides[get_db] = functools.partial(_yield_session, db_session)
     links = []
 
-    async def falso(destinatario, link):
+    async def falso(destinatario, link, empresa=None):
         links.append((destinatario, link))
 
     monkeypatch.setattr(rota, "enviar_confirmacao_destinatario", falso)

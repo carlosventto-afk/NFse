@@ -29,8 +29,9 @@ async def test_confirmacao_leva_o_link(monkeypatch):
         enviados.append(mensagem)
 
     monkeypatch.setattr(modulo_email.aiosmtplib, "send", falso)
-    await modulo_email.enviar_confirmacao_destinatario("a@x.com", "https://app/confirmar-destinatario?token=abc")
-    assert "https://app/confirmar-destinatario?token=abc" in enviados[0].get_content()
+    await modulo_email.enviar_confirmacao_destinatario("a@x.com", "https://app/confirmar-destinatario?token=abc", "Empresa Tal Ltda")
+    corpo = enviados[0].get_content()
+    assert "https://app/confirmar-destinatario?token=abc" in corpo and "Empresa Tal Ltda" in corpo
 
 
 async def test_recusa_parcial_de_destinatario_levanta(monkeypatch):

@@ -936,3 +936,12 @@ class DocumentoEntradaPaginaOut(BaseModel):
     total: int
     pagina: int
     itens: list[DocumentoEntradaOut]
+
+
+class ColetaEntradaOut(BaseModel):
+    tipo: str
+    ultima_consulta_em: datetime | None
+    proxima_consulta_em: datetime
+    ultimo_erro: str | None
+
+    model_config = ConfigDict(from_attributes=True)

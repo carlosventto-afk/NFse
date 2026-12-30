@@ -46,6 +46,7 @@ def test_todas_as_rotas_esperadas_estao_registradas():
         "/api/documentos-entrada/destinatarios/confirmar",
         "/api/documentos-entrada/config",
         "/api/documentos-entrada/resumo",
+        "/api/documentos-entrada/coleta",
         "/api/documentos-entrada",
         "/api/documentos-entrada/{documento_id}/reenviar",
         "/api/planos",
