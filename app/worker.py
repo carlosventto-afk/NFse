@@ -19,6 +19,9 @@ from app.crypto import decifrar
 from app.models import (
     AmbienteEnum, Cliente, Emissao, EmissaoNfe, Empresa, ItemEmissaoNfe, Produto, ProvedorEmissao, StatusEmissao,
 )
+from app.entrada_ciencia import registrar_ciencias_pendentes
+from app.entrada_coleta import consultar_um_cursor
+from app.entrada_retencao import excluir_vencidos, processar_envio_entrada
 from app.monitor_nfse import loop_monitor
 from app.nfstock import processar_envio_e_confirmacao_nfstock
 from nfe_core import (
@@ -1186,10 +1189,26 @@ async def _passo(session_factory: async_sessionmaker, nome: str, funcao) -> bool
 async def loop_worker(session_factory: async_sessionmaker, intervalo_segundos: float = 5.0) -> None:
     # Em paralelo, e nao como mais uma fila: o ADN lento nao pode segurar nota.
     monitor = asyncio.create_task(loop_monitor(session_factory))
+    # Idem para os documentos de entrada: SEFAZ ou SMTP lentos nao seguram a emissao.
+    entrada = asyncio.create_task(_loop_entrada(session_factory))
     try:
         await _loop_filas(session_factory, intervalo_segundos)
     finally:
         monitor.cancel()
+        entrada.cancel()
+
+
+async def _loop_entrada(session_factory: async_sessionmaker, intervalo_segundos: float = 15.0) -> None:
+    """Filas dos documentos de entrada: coleta, Ciencia, envio por e-mail e exclusao."""
+    while True:
+        # Nomes lidos do modulo a cada volta, para os testes poderem substituir as funcoes.
+        processou = [
+            await _passo(session_factory, "coleta de entrada", consultar_um_cursor),
+            await _passo(session_factory, "ciencia da operacao", registrar_ciencias_pendentes),
+            await _passo(session_factory, "envio de entrada", processar_envio_entrada),
+            await _passo(session_factory, "exclusao de entrada", excluir_vencidos),
+        ]
+        await asyncio.sleep(min(2.0, intervalo_segundos) if any(processou) else intervalo_segundos)
 
 
 async def _loop_filas(session_factory: async_sessionmaker, intervalo_segundos: float) -> None:
